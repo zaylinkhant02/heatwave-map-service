@@ -2,7 +2,8 @@
 
 const API_KEY = ""; // Deliberately blank: configure the Tomorrow.io key on the proxy server.
 // The proxy accepts { location, fields, units } and returns Tomorrow.io realtime JSON.
-const PROXY_URL = new URL("api/weather/realtime", document.baseURI).toString();
+const PROXY_URL =
+  "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime";
 const BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM0/geoBoundaries-MMR-ADM0.geojson";
 const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";

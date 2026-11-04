@@ -1,5 +1,9 @@
 "use strict";
 
+const WEATHER_ENDPOINT = "/api/weather/realtime";
+const ALLOWED_ORIGINS = new Set([
+  "https://myanmar-heatwaves-map.vercel.app",
+]);
 const ALLOWED_LOCATIONS = new Set([
   "16.8661,96.1951",
   "19.7633,96.0785",
@@ -17,38 +21,38 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, "") || "/";
-    if (pathname === "/api/weather/realtime") {
-      return handleWeatherRequest(request, env);
+    const origin = request.headers.get("Origin");
+
+    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      return jsonResponse({ error: "Origin is not allowed" }, 403);
     }
 
-    if (pathname.startsWith("/api/")) {
-      return jsonResponse(
-        { error: "API route not found", endpoint: "/api/weather/realtime" },
-        404,
+    if (pathname !== WEATHER_ENDPOINT) {
+      return withCors(
+        jsonResponse({ error: "Not found", endpoint: WEATHER_ENDPOINT }, 404),
+        origin,
       );
     }
 
-    return serveAsset(request, env.ASSETS, pathname);
+    if (request.method === "OPTIONS") {
+      return withCors(
+        new Response(null, {
+          status: 204,
+          headers: {
+            Allow: "GET, HEAD, POST, OPTIONS",
+            "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Max-Age": "86400",
+          },
+        }),
+        origin,
+      );
+    }
+
+    const response = await handleWeatherRequest(request, env);
+    return withCors(response, origin);
   },
 };
-
-async function serveAsset(request, assets, pathname) {
-  if (!assets || typeof assets.fetch !== "function") {
-    return jsonResponse({ error: "Static assets are not configured" }, 503);
-  }
-
-  const response = await assets.fetch(request);
-  if (
-    response.status !== 404 ||
-    (pathname !== "/" && pathname !== "") ||
-    (request.method !== "GET" && request.method !== "HEAD")
-  ) {
-    return response;
-  }
-
-  const indexUrl = new URL("/index.html", request.url);
-  return assets.fetch(new Request(indexUrl, request));
-}
 
 async function handleWeatherRequest(request, env) {
   if (request.method === "GET" || request.method === "HEAD") {
@@ -56,19 +60,12 @@ async function handleWeatherRequest(request, env) {
       {
         service: "Myanmar heat map weather proxy",
         method: "POST",
-        endpoint: "/api/weather/realtime",
+        endpoint: WEATHER_ENDPOINT,
         body: { location: "latitude,longitude" },
       },
       200,
       { Allow: "GET, HEAD, POST, OPTIONS" },
     );
-  }
-
-  if (request.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: { Allow: "GET, HEAD, POST, OPTIONS" },
-    });
   }
 
   if (request.method !== "POST") {
@@ -140,6 +137,21 @@ async function handleWeatherRequest(request, env) {
       "Cache-Control": "no-store",
       "Content-Type": upstream.headers.get("content-type") || "application/json",
     },
+  });
+}
+
+function withCors(response, origin) {
+  if (!origin) {
+    return response;
+  }
+
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", origin);
+  headers.append("Vary", "Origin");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
   });
 }
 
