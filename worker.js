@@ -16,17 +16,67 @@ const ALLOWED_LOCATIONS = new Set([
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/api/weather/realtime") {
+    const pathname = url.pathname.replace(/\/+$/, "") || "/";
+    if (pathname === "/api/weather/realtime") {
       return handleWeatherRequest(request, env);
     }
 
-    return env.ASSETS.fetch(request);
+    if (pathname.startsWith("/api/")) {
+      return jsonResponse(
+        { error: "API route not found", endpoint: "/api/weather/realtime" },
+        404,
+      );
+    }
+
+    return serveAsset(request, env.ASSETS, pathname);
   },
 };
 
+async function serveAsset(request, assets, pathname) {
+  if (!assets || typeof assets.fetch !== "function") {
+    return jsonResponse({ error: "Static assets are not configured" }, 503);
+  }
+
+  const response = await assets.fetch(request);
+  if (
+    response.status !== 404 ||
+    (pathname !== "/" && pathname !== "") ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
+    return response;
+  }
+
+  const indexUrl = new URL("/index.html", request.url);
+  return assets.fetch(new Request(indexUrl, request));
+}
+
 async function handleWeatherRequest(request, env) {
+  if (request.method === "GET" || request.method === "HEAD") {
+    return jsonResponse(
+      {
+        service: "Myanmar heat map weather proxy",
+        method: "POST",
+        endpoint: "/api/weather/realtime",
+        body: { location: "latitude,longitude" },
+      },
+      200,
+      { Allow: "GET, HEAD, POST, OPTIONS" },
+    );
+  }
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: { Allow: "GET, HEAD, POST, OPTIONS" },
+    });
+  }
+
   if (request.method !== "POST") {
-    return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "POST" });
+    return jsonResponse(
+      { error: "Method not allowed", allowedMethods: ["GET", "HEAD", "POST", "OPTIONS"] },
+      405,
+      { Allow: "GET, HEAD, POST, OPTIONS" },
+    );
   }
 
   const contentLength = Number(request.headers.get("content-length") || 0);

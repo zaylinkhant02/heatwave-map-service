@@ -143,7 +143,14 @@ async function fetchCityWeather(city, state) {
 
     const responseText = await response.text();
     if (!response.ok) {
-      throw new Error(`proxy returned HTTP ${response.status}`);
+      let detail = responseText;
+      try {
+        const errorPayload = JSON.parse(responseText);
+        detail = errorPayload.error || responseText;
+      } catch {
+        detail = responseText;
+      }
+      throw new Error(`proxy returned HTTP ${response.status}: ${detail}`);
     }
 
     worker.postMessage({
