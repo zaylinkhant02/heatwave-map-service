@@ -26,8 +26,18 @@ const cities = [
 const mapElement = document.getElementById("map");
 const statusElement = document.getElementById("status");
 
+function showStatus(message) {
+  statusElement.textContent = message;
+  statusElement.hidden = false;
+}
+
+function hideStatus() {
+  statusElement.hidden = true;
+  statusElement.textContent = "";
+}
+
 if (typeof L === "undefined") {
-  statusElement.textContent = "The map library could not be loaded. Check your internet connection.";
+  showStatus("The map library could not be loaded. Check your internet connection.");
   throw new Error("Leaflet did not load.");
 }
 
@@ -66,7 +76,7 @@ let worker;
 try {
   worker = new Worker("./workers.js");
 } catch (error) {
-  statusElement.textContent = "Weather processing could not start. Open this site through a local web server.";
+  showStatus("Weather processing could not start. Open this site through a local web server.");
   throw error;
 }
 
@@ -99,7 +109,7 @@ worker.addEventListener("message", (event) => {
 
 worker.addEventListener("error", (event) => {
   event.preventDefault();
-  statusElement.textContent = `Weather worker error: ${event.message || "unknown error"}`;
+  showStatus(`Weather worker error: ${event.message || "unknown error"}`);
   if (refreshState) {
     refreshState.errors.push("Weather data processing failed");
     refreshState.completed = cities.length;
@@ -111,22 +121,19 @@ function finishCityRequest() {
   refreshState.completed += 1;
   if (refreshState.completed === cities.length) {
     updateRefreshStatus();
-  } else {
-    statusElement.textContent = `Loading weather data (${refreshState.completed}/${cities.length})…`;
   }
 }
 
 function updateRefreshStatus() {
   if (refreshState.errors.length === 0) {
-    statusElement.textContent = `Updated ${refreshState.successes} Myanmar cities.`;
+    hideStatus();
     return;
   }
 
   const failureText = refreshState.errors.slice(0, 2).join("; ");
   const remaining = refreshState.errors.length - 2;
   const suffix = remaining > 0 ? `; and ${remaining} more error(s)` : "";
-  statusElement.textContent =
-    `${refreshState.successes}/${cities.length} cities updated. ${failureText}${suffix}`;
+  showStatus(`${refreshState.successes}/${cities.length} cities updated. ${failureText}${suffix}`);
 }
 
 async function fetchCityWeather(city, state) {
@@ -185,7 +192,7 @@ function refreshWeather() {
     errors: [],
   };
   refreshState = state;
-  statusElement.textContent = `Loading weather data (0/${cities.length})…`;
+  hideStatus();
 
   for (const city of cities) {
     void fetchCityWeather(city, state);
@@ -226,11 +233,10 @@ async function loadBoundary() {
       marker.bringToFront();
     }
 
-    statusElement.textContent = "Myanmar boundary loaded. Connecting to weather service…";
     refreshWeather();
     window.setInterval(refreshWeather, REFRESH_INTERVAL_MS);
   } catch (error) {
-    statusElement.textContent = `Could not load Myanmar boundary: ${error.message}`;
+    showStatus(`Could not load Myanmar boundary: ${error.message}`);
   }
 }
 
