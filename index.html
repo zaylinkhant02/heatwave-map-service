@@ -14,13 +14,20 @@
     <main id="map" aria-label="Map of temperatures across Myanmar">
       <section class="map-panel" aria-label="Map information">
         <p id="status" class="status" role="status" aria-live="polite" hidden></p>
-        <div class="legend" aria-label="Temperature color legend">
-          <h1>Myanmar heat map</h1>
-          <div class="legend-item"><span class="swatch neutral"></span><span>Below 35°C</span></div>
-          <div class="legend-item"><span class="swatch yellow"></span><span>35–38°C</span></div>
-          <div class="legend-item"><span class="swatch orange"></span><span>38–40°C</span></div>
-          <div class="legend-item"><span class="swatch red"></span><span>Above 40°C</span></div>
-        </div>
+        <details class="legend">
+          <summary class="legend-toggle">Temperature key</summary>
+          <div class="legend-content" aria-label="Temperature color ranges">
+            <div class="legend-item"><span class="swatch cool"></span><span>Below 25°C</span></div>
+            <div class="legend-item"><span class="swatch cyan"></span><span>25–29°C</span></div>
+            <div class="legend-item"><span class="swatch teal"></span><span>29–32°C</span></div>
+            <div class="legend-item"><span class="swatch lime"></span><span>32–35°C</span></div>
+            <div class="legend-item"><span class="swatch yellow"></span><span>35–37°C</span></div>
+            <div class="legend-item"><span class="swatch orange"></span><span>37–39°C</span></div>
+            <div class="legend-item"><span class="swatch rose"></span><span>39–41°C</span></div>
+            <div class="legend-item"><span class="swatch hot"></span><span>41°C and above</span></div>
+            <div class="legend-item"><span class="swatch unavailable"></span><span>Unavailable</span></div>
+          </div>
+        </details>
       </section>
     </main>
   </body>

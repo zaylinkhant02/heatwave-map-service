@@ -61,24 +61,56 @@ body {
 }
 
 .legend {
-  padding: 0.85rem 0.9rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.55rem 0.75rem;
+  pointer-events: auto;
 }
 
-.legend h1 {
-  margin: 0 0 0.7rem;
-  color: #f5f8fb;
-  font-size: 0.95rem;
-  font-weight: 650;
-  letter-spacing: 0.01em;
+.legend-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #eef3f8;
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 600;
+  list-style: none;
+}
+
+.legend-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.legend-toggle::after {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: "";
+  transform: rotate(45deg) translateY(-0.1rem);
+  transition: transform 120ms ease;
+}
+
+.legend[open] .legend-toggle::after {
+  transform: rotate(225deg) translate(-0.05rem, -0.05rem);
+}
+
+.legend-content {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 0.35rem 0.75rem;
+  margin-top: 0.55rem;
 }
 
 .legend-item {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  padding: 0.23rem 0;
+  padding: 0;
   color: #d3dce6;
-  font-size: 0.78rem;
+  font-size: 0.7rem;
+  white-space: nowrap;
 }
 
 .swatch {
@@ -89,8 +121,20 @@ body {
   border-radius: 50%;
 }
 
-.swatch.neutral {
-  background: #7b8794;
+.swatch.cool {
+  background: #38bdf8;
+}
+
+.swatch.cyan {
+  background: #2dd4bf;
+}
+
+.swatch.teal {
+  background: #34d399;
+}
+
+.swatch.lime {
+  background: #a3e635;
 }
 
 .swatch.yellow {
@@ -101,8 +145,16 @@ body {
   background: #fb923c;
 }
 
-.swatch.red {
-  background: #ef4444;
+.swatch.rose {
+  background: #f43f5e;
+}
+
+.swatch.hot {
+  background: #b91c1c;
+}
+
+.swatch.unavailable {
+  background: #7b8794;
 }
 
 .leaflet-container {
@@ -161,29 +213,16 @@ body {
   }
 
   .legend {
-    display: flex;
-    width: fit-content;
-    max-width: 100%;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.3rem 0.7rem;
-    padding: 0.5rem 0.65rem;
+    padding: 0.45rem 0.6rem;
   }
 
-  .legend h1 {
-    display: none;
+  .legend-content {
+    grid-template-columns: repeat(2, max-content);
+    gap: 0.35rem 0.6rem;
   }
 
   .legend-item {
-    gap: 0.35rem;
-    padding: 0;
-    font-size: 0.68rem;
-    white-space: nowrap;
-  }
-
-  .swatch {
-    width: 0.58rem;
-    height: 0.58rem;
+    font-size: 0.66rem;
   }
 
   .leaflet-control-attribution {
@@ -199,10 +238,8 @@ body {
     left: 0.4rem;
   }
 
-  .legend {
-    display: grid;
-    grid-template-columns: repeat(2, max-content);
-    gap: 0.35rem 0.7rem;
+  .legend-content {
+    gap: 0.3rem 0.5rem;
   }
 
   .leaflet-control-attribution {

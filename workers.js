@@ -41,14 +41,26 @@ self.addEventListener("message", (event) => {
 });
 
 function colorForTemperature(temperature) {
-  if (temperature < 35) {
-    return "#7b8794";
+  if (temperature < 25) {
+    return "#38bdf8";
   }
-  if (temperature < 38) {
+  if (temperature < 29) {
+    return "#2dd4bf";
+  }
+  if (temperature < 32) {
+    return "#34d399";
+  }
+  if (temperature < 35) {
+    return "#a3e635";
+  }
+  if (temperature < 37) {
     return "#facc15";
   }
-  if (temperature <= 40) {
+  if (temperature < 39) {
     return "#fb923c";
   }
-  return "#ef4444";
+  if (temperature < 41) {
+    return "#f43f5e";
+  }
+  return "#b91c1c";
 }
