@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111820">
+    <title>Myanmar Heat Map</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <main id="map" aria-label="Map of temperatures across Myanmar">
+      <section class="map-panel" aria-label="Map information">
+        <p id="status" class="status" role="status" aria-live="polite">Loading Myanmar boundary…</p>
+        <div class="legend" aria-label="Temperature color legend">
+          <h1>Myanmar heat map</h1>
+          <div class="legend-item"><span class="swatch neutral"></span><span>Below 35°C</span></div>
+          <div class="legend-item"><span class="swatch yellow"></span><span>35–38°C</span></div>
+          <div class="legend-item"><span class="swatch orange"></span><span>38–40°C</span></div>
+          <div class="legend-item"><span class="swatch red"></span><span>Above 40°C</span></div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
