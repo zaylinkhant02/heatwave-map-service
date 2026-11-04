@@ -28,12 +28,14 @@ const statusElement = document.getElementById("status");
 
 function showStatus(message) {
   statusElement.textContent = message;
+  statusElement.title = message;
   statusElement.hidden = false;
 }
 
 function hideStatus() {
   statusElement.hidden = true;
   statusElement.textContent = "";
+  statusElement.removeAttribute("title");
 }
 
 if (typeof L === "undefined") {
@@ -130,10 +132,10 @@ function updateRefreshStatus() {
     return;
   }
 
-  const failureText = refreshState.errors.slice(0, 2).join("; ");
-  const remaining = refreshState.errors.length - 2;
-  const suffix = remaining > 0 ? `; and ${remaining} more error(s)` : "";
-  showStatus(`${refreshState.successes}/${cities.length} cities updated. ${failureText}${suffix}`);
+  const failureCount = refreshState.errors.length;
+  const cityWord = failureCount === 1 ? "city needs" : "cities need";
+  showStatus(`${refreshState.successes}/${cities.length} updated · ${failureCount} ${cityWord} attention`);
+  statusElement.title = refreshState.errors.join("\n");
 }
 
 function processCityWeather(city, payload, state) {

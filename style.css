@@ -27,6 +27,7 @@ body {
   width: 100vw;
   height: 100vh;
   background: #111820;
+  container-type: inline-size;
 }
 
 .map-panel {
@@ -53,6 +54,10 @@ body {
   color: #c3ceda;
   font-size: 0.78rem;
   line-height: 1.4;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .legend {
@@ -105,8 +110,11 @@ body {
 }
 
 .leaflet-control-attribution {
+  max-width: min(32rem, 55%);
   color: #c3ceda !important;
   background: rgb(17 24 32 / 86%) !important;
+  font-size: 0.68rem;
+  line-height: 1.35;
 }
 
 .leaflet-control-attribution a {
@@ -131,13 +139,74 @@ body {
   border-right-color: #111820;
 }
 
-@media (max-width: 480px) {
+@container (max-width: 900px) {
   .map-panel {
-    bottom: 0.65rem;
-    left: 0.65rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    left: 0.5rem;
+    width: auto;
+  }
+
+  .status {
+    width: fit-content;
+    max-width: min(100%, 22rem);
+    max-height: 2.4rem;
+    margin-bottom: 0.35rem;
+    padding: 0.4rem 0.6rem;
+    overflow: hidden;
+    font-size: 0.7rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: auto;
   }
 
   .legend {
-    padding: 0.7rem 0.8rem;
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.7rem;
+    padding: 0.5rem 0.65rem;
+  }
+
+  .legend h1 {
+    display: none;
+  }
+
+  .legend-item {
+    gap: 0.35rem;
+    padding: 0;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+
+  .swatch {
+    width: 0.58rem;
+    height: 0.58rem;
+  }
+
+  .leaflet-control-attribution {
+    max-width: 48%;
+    font-size: 0.58rem;
+  }
+}
+
+@container (max-width: 460px) {
+  .map-panel {
+    right: 0.4rem;
+    bottom: 0.4rem;
+    left: 0.4rem;
+  }
+
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 0.35rem 0.7rem;
+  }
+
+  .leaflet-control-attribution {
+    max-width: 44%;
+    font-size: 0.52rem;
   }
 }
