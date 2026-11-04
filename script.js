@@ -114,7 +114,6 @@ worker.addEventListener("message", (event) => {
       color: message.color,
       alertLevel: message.alertLevel,
     });
-    refreshState.successes += 1;
   } else {
     marker.setTooltipContent(`${city.name}: data unavailable`);
     cityReadings.delete(city.id);
@@ -142,24 +141,21 @@ function finishCityRequest() {
 }
 
 function updateRefreshStatus() {
-  const messages = [];
-  if (regionBoundaryError) {
-    messages.push(regionBoundaryError);
-  }
-  if (refreshState.errors.length === 0 && messages.length === 0) {
+  const errors = [...(regionBoundaryError ? [regionBoundaryError] : []), ...refreshState.errors];
+  if (errors.length === 0) {
     hideStatus();
     return;
   }
 
+  const messages = [];
+  if (regionBoundaryError) {
+    messages.push(regionBoundaryError);
+  }
   if (refreshState.errors.length > 0) {
-    const failureCount = refreshState.errors.length;
-    const cityWord = failureCount === 1 ? "city needs" : "cities need";
-    messages.push(
-      `${refreshState.successes}/${cities.length} updated · ${failureCount} ${cityWord} attention`,
-    );
+    messages.push(`Weather update errors: ${refreshState.errors.length}`);
   }
   showStatus(messages.join(" · "));
-  statusElement.title = [...messages, ...refreshState.errors].join("\n");
+  statusElement.title = errors.join("\n");
 }
 
 function processCityWeather(city, payload, state) {
@@ -175,7 +171,6 @@ async function refreshWeather() {
   const state = {
     id: Date.now(),
     completed: 0,
-    successes: 0,
     errors: [],
   };
   refreshState = state;
@@ -323,6 +318,27 @@ async function loadRegionBoundaries() {
   if (regionLayer.getLayers().length === 0) {
     throw new Error("the boundary data did not contain any regions");
   }
+  const regionLabelLayer = L.layerGroup().addTo(map);
+  regionLayer.eachLayer((layer) => {
+    const name =
+      layer.feature.properties?.shapeName ||
+      layer.feature.properties?.NAME_1 ||
+      "Myanmar region";
+    const label = document.createElement("span");
+    label.className = "region-label-text";
+    label.textContent = name;
+    L.marker(layer.getBounds().getCenter(), {
+      icon: L.divIcon({
+        className: "region-label-icon",
+        html: label,
+        iconSize: [150, 20],
+        iconAnchor: [75, 10],
+      }),
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 500,
+    }).addTo(regionLabelLayer);
+  });
   updateRegionStyles();
 }
 

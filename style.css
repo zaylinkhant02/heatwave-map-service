@@ -187,6 +187,31 @@ body {
   transition: fill 180ms ease, fill-opacity 180ms ease;
 }
 
+.region-label-icon {
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.region-label-text {
+  display: block;
+  overflow: hidden;
+  color: #fff;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-shadow:
+    -1px -1px 2px #101820,
+    1px -1px 2px #101820,
+    -1px 1px 2px #101820,
+    1px 1px 2px #101820,
+    0 0 5px #101820;
+  white-space: nowrap;
+}
+
 .leaflet-tooltip.city-tooltip {
   border: 1px solid rgb(185 205 225 / 24%);
   border-radius: 0.45rem;
