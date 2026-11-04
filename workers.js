@@ -29,7 +29,7 @@ self.addEventListener("message", (event) => {
       cityId: message.cityId,
       temperature,
       color: colorForTemperature(temperature),
-      regionColor: regionColorForTemperature(temperature),
+      alertLevel: alertLevelForTemperature(temperature),
     });
   } catch (error) {
     self.postMessage({
@@ -66,12 +66,27 @@ function colorForTemperature(temperature) {
   return "#b91c1c";
 }
 
-function regionColorForTemperature(temperature) {
+function alertLevelForTemperature(temperature) {
+  if (temperature < 25) {
+    return "Low";
+  }
+  if (temperature < 29) {
+    return "Mild";
+  }
+  if (temperature < 32) {
+    return "Moderate";
+  }
   if (temperature < 35) {
-    return "#facc15";
+    return "Elevated";
   }
-  if (temperature < 38) {
-    return "#fb923c";
+  if (temperature < 37) {
+    return "High";
   }
-  return "#ef4444";
+  if (temperature < 39) {
+    return "Very high";
+  }
+  if (temperature < 41) {
+    return "Severe";
+  }
+  return "Extreme";
 }

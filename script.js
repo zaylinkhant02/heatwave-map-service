@@ -68,11 +68,12 @@ let regionBoundaryError = "";
 
 for (const city of cities) {
   const marker = L.circleMarker([city.lat, city.lon], {
-    radius: 8,
-    color: "#f5f8fb",
-    weight: 2,
-    fillColor: NEUTRAL_COLOR,
-    fillOpacity: 1,
+    radius: 5,
+    color: "#dce5ed",
+    weight: 1.5,
+    fillColor: "#f5f8fb",
+    fillOpacity: 0.9,
+    interactive: false,
     className: "city-marker",
   }).addTo(map);
   marker.bindTooltip(`${city.name}: waiting for data`, {
@@ -107,15 +108,14 @@ worker.addEventListener("message", (event) => {
 
   if (message.type === "result") {
     const temperatureText = `${message.temperature.toFixed(1)}°C`;
-    marker.setStyle({ fillColor: message.color });
     marker.setTooltipContent(`${city.name}: ${temperatureText}`);
     cityReadings.set(city.id, {
       temperature: message.temperature,
-      regionColor: message.regionColor,
+      color: message.color,
+      alertLevel: message.alertLevel,
     });
     refreshState.successes += 1;
   } else {
-    marker.setStyle({ fillColor: NEUTRAL_COLOR });
     marker.setTooltipContent(`${city.name}: data unavailable`);
     cityReadings.delete(city.id);
     refreshState.errors.push(`${city.name}: ${message.error}`);
@@ -214,7 +214,6 @@ async function refreshWeather() {
         }
         processCityWeather(city, snapshot.cities[city.id], state);
       } else {
-        markers.get(city.id).setStyle({ fillColor: NEUTRAL_COLOR });
         markers.get(city.id).setTooltipContent(`${city.name}: data unavailable`);
         cityReadings.delete(city.id);
         state.errors.push(
@@ -314,6 +313,7 @@ async function loadRegionBoundaries() {
         className: "region-tooltip",
         direction: "center",
         sticky: true,
+        opacity: 1,
       });
     },
     attribution:
@@ -351,12 +351,12 @@ function updateRegionStyles() {
     const reading = city && cityReadings.get(city.id);
 
     layer.setStyle({
-      fillColor: reading?.regionColor || NEUTRAL_COLOR,
+      fillColor: reading?.color || NEUTRAL_COLOR,
       fillOpacity: reading ? 0.42 : 0.12,
     });
     layer.setTooltipContent(
       reading
-        ? `${name}: approx. ${reading.temperature.toFixed(1)}°C · nearest station ${city.name}`
+        ? `${name}: ${reading.temperature.toFixed(1)}°C · ${reading.alertLevel} alert · nearest station ${city.name}`
         : `${name}: awaiting data · nearest station ${city?.name || "unavailable"}`,
     );
   });
