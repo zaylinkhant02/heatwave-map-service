@@ -10,8 +10,13 @@ npx wrangler secret put TOMORROW_API_KEY
 npx wrangler deploy
 ```
 
-The Cloudflare Worker is API-only; it does not serve the website. The Vercel
-frontend calls
+The Cloudflare Worker is API-only; it does not serve the website. It stores one
+shared weather snapshot in a Durable Object and refreshes it at most once per
+hour. Ten city requests are sent sequentially, at least 1.1 seconds apart;
+visitors read the same snapshot without consuming more Tomorrow.io requests.
+The first request after deployment or an hourly expiry performs the refresh.
+
+The Vercel frontend calls
 `https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime`
 directly. Keep `PROXY_URL` in `script.js` in sync if the Worker URL changes.
 Deploy the Vercel site after frontend changes and deploy the Worker after

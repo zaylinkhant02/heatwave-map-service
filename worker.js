@@ -1,20 +1,9 @@
 "use strict";
 
 const WEATHER_ENDPOINT = "/api/weather/realtime";
+const WEATHER_SNAPSHOT_NAME = "myanmar-weather";
 const ALLOWED_ORIGINS = new Set([
   "https://myanmar-heatwaves-map.vercel.app",
-]);
-const ALLOWED_LOCATIONS = new Set([
-  "16.8661,96.1951",
-  "19.7633,96.0785",
-  "21.9588,96.0891",
-  "20.7892,97.0378",
-  "25.3833,97.4",
-  "20.1462,92.8984",
-  "14.0823,98.1943",
-  "16.4905,97.6283",
-  "17.336,96.4797",
-  "16.7792,94.7321",
 ]);
 
 export default {
@@ -39,8 +28,8 @@ export default {
         new Response(null, {
           status: 204,
           headers: {
-            Allow: "GET, HEAD, POST, OPTIONS",
-            "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+            Allow: "GET, HEAD, OPTIONS",
+            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type",
             "Access-Control-Max-Age": "86400",
           },
@@ -49,95 +38,159 @@ export default {
       );
     }
 
-    const response = await handleWeatherRequest(request, env);
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return withCors(
+        jsonResponse(
+          { error: "Method not allowed", allowedMethods: ["GET", "HEAD", "OPTIONS"] },
+          405,
+          { Allow: "GET, HEAD, OPTIONS" },
+        ),
+        origin,
+      );
+    }
+
+    const cacheId = env.WEATHER_CACHE.idFromName(WEATHER_SNAPSHOT_NAME);
+    const cache = env.WEATHER_CACHE.get(cacheId);
+    const response = await cache.fetch("https://weather-cache/snapshot");
     return withCors(response, origin);
   },
 };
 
-async function handleWeatherRequest(request, env) {
-  if (request.method === "GET" || request.method === "HEAD") {
+export class WeatherCache {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.refreshPromise = null;
+  }
+
+  async fetch(request) {
+    if (new URL(request.url).pathname !== "/snapshot") {
+      return jsonResponse({ error: "Not found" }, 404);
+    }
+
+    if (request.method !== "GET") {
+      return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
+    }
+
+    const [snapshot, lastAttemptAt] = await Promise.all([
+      this.ctx.storage.get("snapshot"),
+      this.ctx.storage.get("lastAttemptAt"),
+    ]);
+
+    if (this.refreshPromise) {
+      return jsonResponse(await this.refreshPromise, 200);
+    }
+
+    if (Date.now() - (lastAttemptAt || 0) >= REFRESH_INTERVAL_MS) {
+      const currentSnapshot = await this.refresh(snapshot);
+      return jsonResponse(currentSnapshot, 200);
+    }
+
+    if (snapshot) {
+      return jsonResponse(snapshot, 200);
+    }
+
     return jsonResponse(
-      {
-        service: "Myanmar heat map weather proxy",
-        method: "POST",
-        endpoint: WEATHER_ENDPOINT,
-        body: { location: "latitude,longitude" },
-      },
-      200,
-      { Allow: "GET, HEAD, POST, OPTIONS" },
+      { error: "Weather snapshot is being prepared; try again shortly" },
+      503,
+      { "Retry-After": "30" },
     );
   }
 
-  if (request.method !== "POST") {
-    return jsonResponse(
-      { error: "Method not allowed", allowedMethods: ["GET", "HEAD", "POST", "OPTIONS"] },
-      405,
-      { Allow: "GET, HEAD, POST, OPTIONS" },
-    );
+  refresh(previousSnapshot) {
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.fetchSnapshot(previousSnapshot).finally(() => {
+        this.refreshPromise = null;
+      });
+    }
+    return this.refreshPromise;
   }
 
-  const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 2048) {
-    return jsonResponse({ error: "Request body is too large" }, 413);
-  }
+  async fetchSnapshot(previousSnapshot) {
+    const lastAttemptAt = Date.now();
+    await this.ctx.storage.put("lastAttemptAt", lastAttemptAt);
 
-  if (!request.headers.get("content-type")?.includes("application/json")) {
-    return jsonResponse({ error: "Content-Type must be application/json" }, 415);
-  }
+    const cities = previousSnapshot?.cities ? { ...previousSnapshot.cities } : {};
+    const errors = [];
 
-  let payload;
-  try {
-    payload = await request.json();
-  } catch {
-    return jsonResponse({ error: "Request body must be valid JSON" }, 400);
-  }
+    if (!this.env.TOMORROW_API_KEY) {
+      return this.saveSnapshot({
+        updatedAt: previousSnapshot?.updatedAt || null,
+        attemptedAt: lastAttemptAt,
+        cities,
+        errors: ["Weather service is not configured on the Cloudflare Worker."],
+      });
+    }
 
-  if (
-    typeof payload?.location !== "string" ||
-    !ALLOWED_LOCATIONS.has(payload.location)
-  ) {
-    return jsonResponse({ error: "Location is not a supported Myanmar city" }, 400);
-  }
+    for (let index = 0; index < WEATHER_CITIES.length; index += 1) {
+      if (index > 0) {
+        await delay(1100);
+      }
 
-  if (!env.TOMORROW_API_KEY) {
-    return jsonResponse({ error: "Weather service is not configured" }, 503);
-  }
+      const city = WEATHER_CITIES[index];
+      try {
+        const upstream = await fetchWeather(city, this.env.TOMORROW_API_KEY);
+        const body = await upstream.text();
 
-  const upstreamUrl = new URL("https://api.tomorrow.io/v4/weather/realtime");
-  upstreamUrl.searchParams.set("location", payload.location);
-  upstreamUrl.searchParams.set("units", "metric");
-  upstreamUrl.searchParams.set("fields", "temperature,humidity");
-  upstreamUrl.searchParams.set("apikey", env.TOMORROW_API_KEY);
+        if (!upstream.ok) {
+          throw new Error(`Tomorrow.io HTTP ${upstream.status}`);
+        }
 
-  let upstream;
-  try {
-    upstream = await fetch(upstreamUrl, {
-      method: "GET",
-      headers: { Accept: "application/json" },
+        const payload = JSON.parse(body);
+        const temperature = Number(payload?.data?.values?.temperature);
+        if (!Number.isFinite(temperature)) {
+          throw new Error("Tomorrow.io response did not contain a valid temperature");
+        }
+
+        cities[city.id] = payload;
+      } catch (error) {
+        errors.push({ cityId: city.id, message: error.message });
+      }
+    }
+
+    return this.saveSnapshot({
+      updatedAt: Date.now(),
+      attemptedAt: lastAttemptAt,
+      cities,
+      errors,
     });
-  } catch {
-    return jsonResponse({ error: "Weather provider could not be reached" }, 502);
   }
 
-  const upstreamBody = await upstream.text();
-  if (!upstream.ok) {
-    return jsonResponse(
-      {
-        error: "Tomorrow.io rejected the weather request",
-        upstreamStatus: upstream.status,
-        details: upstreamBody.slice(0, 500),
-      },
-      502,
-    );
+  async saveSnapshot(snapshot) {
+    await this.ctx.storage.put("snapshot", snapshot);
+    return snapshot;
   }
+}
 
-  return new Response(upstreamBody, {
-    status: 200,
-    headers: {
-      "Cache-Control": "no-store",
-      "Content-Type": upstream.headers.get("content-type") || "application/json",
-    },
+const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+const WEATHER_CITIES = [
+  { id: "yangon", lat: 16.8661, lon: 96.1951 },
+  { id: "naypyidaw", lat: 19.7633, lon: 96.0785 },
+  { id: "mandalay", lat: 21.9588, lon: 96.0891 },
+  { id: "taunggyi", lat: 20.7892, lon: 97.0378 },
+  { id: "myitkyina", lat: 25.3833, lon: 97.4 },
+  { id: "sittwe", lat: 20.1462, lon: 92.8984 },
+  { id: "dawei", lat: 14.0823, lon: 98.1943 },
+  { id: "mawlamyine", lat: 16.4905, lon: 97.6283 },
+  { id: "bago", lat: 17.336, lon: 96.4797 },
+  { id: "pathein", lat: 16.7792, lon: 94.7321 },
+];
+
+async function fetchWeather(city, apiKey) {
+  const url = new URL("https://api.tomorrow.io/v4/weather/realtime");
+  url.searchParams.set("location", `${city.lat},${city.lon}`);
+  url.searchParams.set("units", "metric");
+  url.searchParams.set("fields", "temperature,humidity");
+  url.searchParams.set("apikey", apiKey);
+
+  return fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" },
   });
+}
+
+function delay(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 function withCors(response, origin) {

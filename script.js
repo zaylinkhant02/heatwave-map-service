@@ -136,55 +136,16 @@ function updateRefreshStatus() {
   showStatus(`${refreshState.successes}/${cities.length} cities updated. ${failureText}${suffix}`);
 }
 
-async function fetchCityWeather(city, state) {
-  try {
-    // The proxy accepts this payload and forwards it to Tomorrow.io using its server-side key.
-    const response = await fetch(PROXY_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        location: `${city.lat},${city.lon}`,
-        fields: ["temperature", "humidity"],
-        units: "metric",
-      }),
-    });
-
-    const responseText = await response.text();
-    if (!response.ok) {
-      let detail = responseText;
-      try {
-        const errorPayload = JSON.parse(responseText);
-        if (errorPayload.upstreamStatus) {
-          detail = `Tomorrow.io HTTP ${errorPayload.upstreamStatus}`;
-        } else {
-          detail = errorPayload.error || responseText;
-        }
-      } catch {
-        detail = responseText;
-      }
-      throw new Error(`proxy returned HTTP ${response.status}: ${detail}`);
-    }
-
-    worker.postMessage({
-      type: "process-weather",
-      refreshId: state.id,
-      cityId: city.id,
-      responseText,
-    });
-  } catch (error) {
-    if (refreshState !== state) {
-      return;
-    }
-
-    const marker = markers.get(city.id);
-    marker.setStyle({ fillColor: NEUTRAL_COLOR });
-    marker.setTooltipContent(`${city.name}: data unavailable`);
-    state.errors.push(`${city.name}: ${error.message}`);
-    finishCityRequest();
-  }
+function processCityWeather(city, payload, state) {
+  worker.postMessage({
+    type: "process-weather",
+    refreshId: state.id,
+    cityId: city.id,
+    responseText: JSON.stringify(payload),
+  });
 }
 
-function refreshWeather() {
+async function refreshWeather() {
   const state = {
     id: Date.now(),
     completed: 0,
@@ -194,8 +155,49 @@ function refreshWeather() {
   refreshState = state;
   hideStatus();
 
-  for (const city of cities) {
-    void fetchCityWeather(city, state);
+  try {
+    const response = await fetch(PROXY_URL, {
+      method: "GET",
+      cache: "no-store",
+    });
+
+    const responseText = await response.text();
+    if (!response.ok) {
+      let detail = responseText;
+      try {
+        detail = JSON.parse(responseText).error || responseText;
+      } catch {
+        detail = responseText;
+      }
+      throw new Error(`weather service returned HTTP ${response.status}: ${detail}`);
+    }
+
+    const snapshot = JSON.parse(responseText);
+    const cityErrors = new Map(
+      (snapshot.errors || []).map((error) => [error.cityId, error.message]),
+    );
+
+    for (const city of cities) {
+      if (snapshot.cities?.[city.id]) {
+        if (cityErrors.has(city.id)) {
+          state.errors.push(`${city.name}: ${cityErrors.get(city.id)}`);
+        }
+        processCityWeather(city, snapshot.cities[city.id], state);
+      } else {
+        markers.get(city.id).setStyle({ fillColor: NEUTRAL_COLOR });
+        markers.get(city.id).setTooltipContent(`${city.name}: data unavailable`);
+        state.errors.push(
+          `${city.name}: ${cityErrors.get(city.id) || "no cached weather data"}`,
+        );
+        finishCityRequest();
+      }
+    }
+  } catch (error) {
+    if (refreshState !== state) {
+      return;
+    }
+
+    showStatus(error.message);
   }
 }
 
