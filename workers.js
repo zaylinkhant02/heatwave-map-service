@@ -29,6 +29,7 @@ self.addEventListener("message", (event) => {
       cityId: message.cityId,
       temperature,
       color: colorForTemperature(temperature),
+      regionColor: regionColorForTemperature(temperature),
     });
   } catch (error) {
     self.postMessage({
@@ -63,4 +64,14 @@ function colorForTemperature(temperature) {
     return "#f43f5e";
   }
   return "#b91c1c";
+}
+
+function regionColorForTemperature(temperature) {
+  if (temperature < 35) {
+    return "#facc15";
+  }
+  if (temperature < 38) {
+    return "#fb923c";
+  }
+  return "#ef4444";
 }

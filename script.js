@@ -6,6 +6,8 @@ const PROXY_URL =
   "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime";
 const BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM0/geoBoundaries-MMR-ADM0.geojson";
+const REGION_BOUNDARY_URL =
+  "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson";
 const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 const NEUTRAL_COLOR = "#7b8794";
@@ -46,17 +48,24 @@ if (typeof L === "undefined") {
 const map = L.map(mapElement, {
   zoomControl: true,
   attributionControl: true,
-  minZoom: 5,
-  maxZoom: 13,
+  minZoom: 4,
+  maxZoom: 12,
+  zoomSnap: 0.25,
   maxBoundsViscosity: 1,
-}).setView([21, 96], 5);
+}).setView([21, 96], 4);
 
 L.tileLayer(TILE_URL, {
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 20,
+  attribution:
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 
 const markers = new Map();
+const cityReadings = new Map();
+const regionStations = new WeakMap();
+let regionLayer;
+let regionBoundaryError = "";
+
 for (const city of cities) {
   const marker = L.circleMarker([city.lat, city.lon], {
     radius: 8,
@@ -100,12 +109,18 @@ worker.addEventListener("message", (event) => {
     const temperatureText = `${message.temperature.toFixed(1)}°C`;
     marker.setStyle({ fillColor: message.color });
     marker.setTooltipContent(`${city.name}: ${temperatureText}`);
+    cityReadings.set(city.id, {
+      temperature: message.temperature,
+      regionColor: message.regionColor,
+    });
     refreshState.successes += 1;
   } else {
     marker.setStyle({ fillColor: NEUTRAL_COLOR });
     marker.setTooltipContent(`${city.name}: data unavailable`);
+    cityReadings.delete(city.id);
     refreshState.errors.push(`${city.name}: ${message.error}`);
   }
+  updateRegionStyles();
   finishCityRequest();
 });
 
@@ -127,15 +142,24 @@ function finishCityRequest() {
 }
 
 function updateRefreshStatus() {
-  if (refreshState.errors.length === 0) {
+  const messages = [];
+  if (regionBoundaryError) {
+    messages.push(regionBoundaryError);
+  }
+  if (refreshState.errors.length === 0 && messages.length === 0) {
     hideStatus();
     return;
   }
 
-  const failureCount = refreshState.errors.length;
-  const cityWord = failureCount === 1 ? "city needs" : "cities need";
-  showStatus(`${refreshState.successes}/${cities.length} updated · ${failureCount} ${cityWord} attention`);
-  statusElement.title = refreshState.errors.join("\n");
+  if (refreshState.errors.length > 0) {
+    const failureCount = refreshState.errors.length;
+    const cityWord = failureCount === 1 ? "city needs" : "cities need";
+    messages.push(
+      `${refreshState.successes}/${cities.length} updated · ${failureCount} ${cityWord} attention`,
+    );
+  }
+  showStatus(messages.join(" · "));
+  statusElement.title = [...messages, ...refreshState.errors].join("\n");
 }
 
 function processCityWeather(city, payload, state) {
@@ -155,7 +179,11 @@ async function refreshWeather() {
     errors: [],
   };
   refreshState = state;
-  hideStatus();
+  if (regionBoundaryError) {
+    showStatus(regionBoundaryError);
+  } else {
+    hideStatus();
+  }
 
   try {
     const response = await fetch(PROXY_URL, {
@@ -188,18 +216,24 @@ async function refreshWeather() {
       } else {
         markers.get(city.id).setStyle({ fillColor: NEUTRAL_COLOR });
         markers.get(city.id).setTooltipContent(`${city.name}: data unavailable`);
+        cityReadings.delete(city.id);
         state.errors.push(
           `${city.name}: ${cityErrors.get(city.id) || "no cached weather data"}`,
         );
         finishCityRequest();
       }
     }
+    updateRegionStyles();
   } catch (error) {
     if (refreshState !== state) {
       return;
     }
 
-    showStatus(error.message);
+    showStatus(
+      regionBoundaryError
+        ? `${regionBoundaryError} · ${error.message}`
+        : error.message,
+    );
   }
 }
 
@@ -229,10 +263,22 @@ async function loadBoundary() {
       throw new Error("the boundary data did not contain a valid map area");
     }
 
-    map.setMaxBounds(bounds);
-    map.fitBounds(bounds, { padding: [18, 18] });
+    map.setMaxBounds(bounds.pad(0.08));
+    map.fitBounds(bounds, { padding: [26, 26], maxZoom: 6 });
     addOutsideMask(boundary);
     boundaryLayer.bringToFront();
+
+    try {
+      await loadRegionBoundaries();
+    } catch (error) {
+      regionBoundaryError = `Could not load Myanmar state and region boundaries: ${error.message}`;
+      showStatus(regionBoundaryError);
+    }
+
+    boundaryLayer.bringToFront();
+    if (regionLayer) {
+      regionLayer.bringToFront();
+    }
     for (const marker of markers.values()) {
       marker.bringToFront();
     }
@@ -242,6 +288,78 @@ async function loadBoundary() {
   } catch (error) {
     showStatus(`Could not load Myanmar boundary: ${error.message}`);
   }
+}
+
+async function loadRegionBoundaries() {
+  const response = await fetch(REGION_BOUNDARY_URL);
+  if (!response.ok) {
+    throw new Error(`boundary service returned HTTP ${response.status}`);
+  }
+
+  const regions = await response.json();
+  regionLayer = L.geoJSON(regions, {
+    style: {
+      color: "#e9c99a",
+      weight: 1.1,
+      opacity: 0.78,
+      fillColor: NEUTRAL_COLOR,
+      fillOpacity: 0.12,
+    },
+    className: "region-polygon",
+    onEachFeature(feature, layer) {
+      const bounds = layer.getBounds();
+      const center = bounds.getCenter();
+      regionStations.set(layer, nearestCity(center));
+      layer.bindTooltip("", {
+        className: "region-tooltip",
+        direction: "center",
+        sticky: true,
+      });
+    },
+    attribution:
+      'State and region boundaries &copy; <a href="https://www.geoboundaries.org/">geoBoundaries</a>',
+  }).addTo(map);
+
+  if (regionLayer.getLayers().length === 0) {
+    throw new Error("the boundary data did not contain any regions");
+  }
+  updateRegionStyles();
+}
+
+function nearestCity(center) {
+  return cities.reduce((nearest, city) => {
+    const latitudeDelta = city.lat - center.lat;
+    const longitudeDelta =
+      (city.lon - center.lng) * Math.cos((center.lat * Math.PI) / 180);
+    const distance = latitudeDelta ** 2 + longitudeDelta ** 2;
+    return distance < nearest.distance ? { city, distance } : nearest;
+  }, { city: null, distance: Number.POSITIVE_INFINITY }).city;
+}
+
+function updateRegionStyles() {
+  if (!regionLayer) {
+    return;
+  }
+
+  regionLayer.eachLayer((layer) => {
+    const feature = layer.feature;
+    const name =
+      feature.properties?.shapeName ||
+      feature.properties?.NAME_1 ||
+      "Myanmar region";
+    const city = regionStations.get(layer);
+    const reading = city && cityReadings.get(city.id);
+
+    layer.setStyle({
+      fillColor: reading?.regionColor || NEUTRAL_COLOR,
+      fillOpacity: reading ? 0.42 : 0.12,
+    });
+    layer.setTooltipContent(
+      reading
+        ? `${name}: approx. ${reading.temperature.toFixed(1)}°C · nearest station ${city.name}`
+        : `${name}: awaiting data · nearest station ${city?.name || "unavailable"}`,
+    );
+  });
 }
 
 function addOutsideMask(boundary) {

@@ -103,6 +103,16 @@ body {
   margin-top: 0.55rem;
 }
 
+.legend-group-title {
+  grid-column: 1 / -1;
+  margin-top: 0.2rem;
+  color: #9aa9b9;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .legend-item {
   display: flex;
   align-items: center;
@@ -157,8 +167,24 @@ body {
   background: #7b8794;
 }
 
+.swatch.region-warm {
+  background: #facc15;
+}
+
+.swatch.region-hot {
+  background: #fb923c;
+}
+
+.swatch.region-critical {
+  background: #ef4444;
+}
+
 .leaflet-container {
   font: inherit;
+}
+
+.leaflet-tile-pane {
+  filter: grayscale(1) invert(0.84) brightness(0.66) contrast(1.1);
 }
 
 .leaflet-control-attribution {
@@ -176,7 +202,12 @@ body {
 .city-marker {
   border: 2px solid #f5f8fb;
   border-radius: 50%;
-  box-shadow: 0 1px 8px rgb(0 0 0 / 65%);
+  filter: drop-shadow(0 0 5px rgb(255 214 145 / 72%));
+  transition: filter 160ms ease;
+}
+
+.region-polygon {
+  transition: fill 180ms ease, fill-opacity 180ms ease;
 }
 
 .leaflet-tooltip.city-tooltip {
@@ -185,6 +216,18 @@ body {
   background: #111820;
   color: #eef3f8;
   box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 35%);
+}
+
+.leaflet-tooltip.region-tooltip {
+  border: 1px solid rgb(233 201 154 / 44%);
+  border-radius: 0.45rem;
+  background: rgb(17 24 32 / 96%);
+  color: #eef3f8;
+  box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 45%);
+}
+
+.leaflet-tooltip.region-tooltip::before {
+  display: none;
 }
 
 .leaflet-tooltip.city-tooltip::before {
@@ -223,6 +266,10 @@ body {
 
   .legend-item {
     font-size: 0.66rem;
+  }
+
+  .legend-group-title {
+    font-size: 0.58rem;
   }
 
   .leaflet-control-attribution {
