@@ -115,14 +115,27 @@ async function handleWeatherRequest(request, env) {
   let upstream;
   try {
     upstream = await fetch(upstreamUrl, {
+      method: "GET",
       headers: { Accept: "application/json" },
     });
   } catch {
     return jsonResponse({ error: "Weather provider could not be reached" }, 502);
   }
 
-  return new Response(await upstream.text(), {
-    status: upstream.status,
+  const upstreamBody = await upstream.text();
+  if (!upstream.ok) {
+    return jsonResponse(
+      {
+        error: "Tomorrow.io rejected the weather request",
+        upstreamStatus: upstream.status,
+        details: upstreamBody.slice(0, 500),
+      },
+      502,
+    );
+  }
+
+  return new Response(upstreamBody, {
+    status: 200,
     headers: {
       "Cache-Control": "no-store",
       "Content-Type": upstream.headers.get("content-type") || "application/json",
