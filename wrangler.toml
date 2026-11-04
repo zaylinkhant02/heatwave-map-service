@@ -1,4 +1,4 @@
-name = "myanmar-heatwaves-map"
+name = "heatwave-map-service"
 main = "worker.js"
 compatibility_date = "2026-11-04"
 

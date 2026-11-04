@@ -1,0 +1,9 @@
+.git/
+.git/**
+.wrangler/
+.wrangler/**
+wrangler.toml
+worker.js
+.assetsignore
+README.md
+LICENSE
