@@ -1,5 +1,7 @@
 "use strict";
 
+const HEAT_INDEX_THRESHOLDS_F = [80.06, 89.96, 102.92, 125.06];
+
 self.addEventListener("message", (event) => {
   const message = event.data;
   if (!message) {
@@ -120,7 +122,7 @@ self.addEventListener("message", (event) => {
 function calculateHeatIndex(temperatureCelsius, humidity) {
   const temperatureFahrenheit = (temperatureCelsius * 9) / 5 + 32;
   if (temperatureFahrenheit < 80) {
-    return temperatureCelsius;
+    return temperatureFahrenheit;
   }
 
   const temperatureSquared = temperatureFahrenheit ** 2;
@@ -145,36 +147,36 @@ function calculateHeatIndex(temperatureCelsius, humidity) {
       ((humidity - 85) / 10) * ((87 - temperatureFahrenheit) / 5);
   }
 
-  return ((heatIndexFahrenheit - 32) * 5) / 9;
+  return heatIndexFahrenheit;
 }
 
 function colorForHeatIndex(heatIndex) {
-  if (heatIndex < 26.7) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[0]) {
     return "#38bdf8";
   }
-  if (heatIndex < 32.2) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[1]) {
     return "#facc15";
   }
-  if (heatIndex < 39.4) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[2]) {
     return "#fb923c";
   }
-  if (heatIndex < 51.7) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[3]) {
     return "#f43f5e";
   }
   return "#b91c1c";
 }
 
 function alertLevelForHeatIndex(heatIndex) {
-  if (heatIndex < 26.7) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[0]) {
     return "Low";
   }
-  if (heatIndex < 32.2) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[1]) {
     return "Caution";
   }
-  if (heatIndex < 39.4) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[2]) {
     return "Extreme caution";
   }
-  if (heatIndex < 51.7) {
+  if (heatIndex < HEAT_INDEX_THRESHOLDS_F[3]) {
     return "Danger";
   }
   return "Extreme danger";

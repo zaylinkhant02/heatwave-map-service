@@ -764,7 +764,7 @@ function updateRegionStyles() {
     const climatology = city && cityClimatologies.get(city.id);
     const threshold = climatology?.percentile;
     const thresholdText = Number.isFinite(threshold)
-      ? `${threshold.toFixed(1)}°C`
+      ? `${threshold.toFixed(1)}°F`
       : climatologyLoadComplete
         ? "Unavailable"
         : "Calculating";
@@ -798,12 +798,12 @@ function updateRegionStyles() {
 
     const heatIndex = document.createElement("p");
     heatIndex.className = "region-tooltip-heat-index";
-    heatIndex.textContent = `Heat index: ${reading?.heatIndex === null || !reading ? "Unavailable" : `${reading.heatIndex.toFixed(1)}°C`}`;
+    heatIndex.textContent = `Heat Index: ${reading?.heatIndex === null || !reading ? "Unavailable" : `${reading.heatIndex.toFixed(1)}°F`}`;
     tooltip.append(heatIndex);
 
     const thresholdRow = document.createElement("p");
     thresholdRow.className = "region-tooltip-threshold";
-    thresholdRow.textContent = `90th-percentile threshold: ${thresholdText}`;
+    thresholdRow.textContent = `90th-percentile Heat Index threshold (Fahrenheit): ${thresholdText}`;
     tooltip.append(thresholdRow);
 
     const status = document.createElement("p");
