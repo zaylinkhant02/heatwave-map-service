@@ -106,7 +106,7 @@ export class WeatherCache {
       }
 
       const { month } = currentMyanmarMonth();
-      const cacheKey = "heatwave:snapshot";
+      const cacheKey = "heatwave:snapshot:v2";
       const cached = await this.ctx.storage.get(cacheKey);
       const cacheTtl =
         cached?.errors?.length > 0
@@ -454,16 +454,22 @@ async function fetchHeatwaveSnapshot(storage) {
     cityEntries.push(
       ...(await Promise.all(
         batch.map(async (city) => {
-            try {
-              const [forecast, normal] = await Promise.all([
-                fetchDailyForecast(city),
-                fetchMonthlyNormal(city, year, monthNumber, storage),
-              ]);
-              return [city.id, { forecast, normalMaxC: normal.normalMaxC }];
-            } catch (error) {
-              errors.push({ cityId: city.id, message: error.message });
-              return [city.id, null];
+          try {
+            const [forecast, monthlyNormals] = await Promise.all([
+              fetchDailyForecast(city),
+              fetchMonthlyNormals(city, year, storage),
+            ]);
+            const normalMaxC = monthlyNormals[String(monthNumber)];
+            if (!Number.isFinite(normalMaxC)) {
+              throw new Error(
+                "Open-Meteo archive returned no valid temperatures for this month",
+              );
             }
+            return [city.id, { forecast, normalMaxC, monthlyNormals }];
+          } catch (error) {
+            errors.push({ cityId: city.id, message: error.message });
+            return [city.id, null];
+          }
         }),
       )),
     );
@@ -510,10 +516,18 @@ async function fetchDailyForecast(city) {
   return forecast;
 }
 
-async function fetchMonthlyNormal(city, year, monthNumber, storage) {
-  const cacheKey = `heatwave-normal:${city.id}:${year}-${String(monthNumber).padStart(2, "0")}`;
+async function fetchMonthlyNormals(city, year, storage) {
+  const cacheKey = `heatwave-normals:${city.id}:${year}`;
   const cached = await storage.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < MONTHLY_NORMAL_CACHE_TTL_MS) {
+  const cachedNormalsAreComplete =
+    cached?.monthlyNormals &&
+    Array.from({ length: 12 }, (_, index) =>
+      Number.isFinite(cached.monthlyNormals[String(index + 1)]),
+    ).every(Boolean);
+  if (
+    cachedNormalsAreComplete &&
+    Date.now() - cached.fetchedAt < MONTHLY_NORMAL_CACHE_TTL_MS
+  ) {
     return cached;
   }
 
@@ -532,7 +546,7 @@ async function fetchMonthlyNormal(city, year, monthNumber, storage) {
   try {
     payload = await fetchOpenMeteoJson(url, "archive");
   } catch (error) {
-    if (Number.isFinite(cached?.normalMaxC)) {
+    if (cachedNormalsAreComplete) {
       return cached;
     }
     throw error;
@@ -547,27 +561,44 @@ async function fetchMonthlyNormal(city, year, monthNumber, storage) {
     throw new Error("Open-Meteo archive did not include daily maximum temperatures");
   }
 
-  const matchingMonthMaxima = daily.temperature_2m_max.filter((maxC, index) => {
+  const monthlyTotals = Array(12).fill(0);
+  const monthlySampleCounts = Array(12).fill(0);
+  daily.temperature_2m_max.forEach((maxC, index) => {
     const date = daily.time[index];
-    return (
-      typeof date === "string" &&
-      Number(date.slice(5, 7)) === monthNumber &&
+    const monthNumber = typeof date === "string" ? Number(date.slice(5, 7)) : NaN;
+    if (
+      Number.isInteger(monthNumber) &&
+      monthNumber >= 1 &&
+      monthNumber <= 12 &&
       Number.isFinite(maxC)
-    );
+    ) {
+      monthlyTotals[monthNumber - 1] += maxC;
+      monthlySampleCounts[monthNumber - 1] += 1;
+    }
   });
-  if (matchingMonthMaxima.length === 0) {
-    throw new Error("Open-Meteo archive returned no valid temperatures for this month");
+
+  const monthlyNormals = {};
+  for (let monthNumber = 1; monthNumber <= 12; monthNumber += 1) {
+    const sampleCount = monthlySampleCounts[monthNumber - 1];
+    if (sampleCount > 0) {
+      monthlyNormals[String(monthNumber)] =
+        monthlyTotals[monthNumber - 1] / sampleCount;
+    }
+  }
+  if (
+    !Array.from({ length: 12 }, (_, index) =>
+      Number.isFinite(monthlyNormals[String(index + 1)]),
+    ).every(Boolean)
+  ) {
+    throw new Error("Open-Meteo archive returned incomplete monthly temperatures");
   }
 
-  const normal = {
-    normalMaxC:
-      matchingMonthMaxima.reduce((total, maxC) => total + maxC, 0) /
-      matchingMonthMaxima.length,
-    sampleCount: matchingMonthMaxima.length,
+  const normals = {
+    monthlyNormals,
     fetchedAt: Date.now(),
   };
-  await storage.put(cacheKey, normal);
-  return normal;
+  await storage.put(cacheKey, normals);
+  return normals;
 }
 
 async function fetchOpenMeteoJson(url, source) {

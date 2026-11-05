@@ -259,6 +259,15 @@ function formatCelsius(temperature) {
   return `${temperature.toFixed(1)}°C`;
 }
 
+function myanmarMonthNumber(timestamp = Date.now()) {
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Yangon",
+      month: "numeric",
+    }).format(new Date(timestamp)),
+  );
+}
+
 function updateDataTime() {
   const readings = [...cityReadings.values()];
   const timestamps = readings
@@ -750,7 +759,7 @@ function heatwaveStatusForForecast(data, errorMessage, departure) {
     const isConsecutiveDay =
       previousDate !== null && dateTimestamp - previousDate === 24 * 60 * 60 * 1000;
     consecutiveWarningDays =
-      departure >= 7 ? (isConsecutiveDay ? consecutiveWarningDays + 1 : 1) : 0;
+      departure >= 5 ? (isConsecutiveDay ? consecutiveWarningDays + 1 : 1) : 0;
     if (consecutiveWarningDays >= 3) {
       warningIssued = true;
     }
@@ -764,14 +773,14 @@ function heatwaveStatusForForecast(data, errorMessage, departure) {
   if (warningIssued) {
     return {
       key: "warning",
-      label: "Warning — forecast 7°C or more above normal for 3 consecutive days",
+      label: "Warning — forecast 5°C or more above normal for 3 consecutive days",
     };
   }
   if (!Number.isFinite(departure)) {
     return { key: "unavailable", label: "Current temperature anomaly unavailable" };
   }
   if (departure >= 4) {
-    return { key: "elevated", label: "Elevated — 4°C to less than 7°C above normal" };
+    return { key: "elevated", label: "Elevated — 4°C or more above normal" };
   }
   if (departure >= 2) {
     return { key: "mild", label: "Mild — 2°C to less than 4°C above normal" };
@@ -793,7 +802,12 @@ function updateRegionStyles() {
     const city = regionStations.get(layer);
     const reading = city && cityReadings.get(city.id);
     const heatwave = city && cityHeatwaveData.get(city.id);
-    const normalTemperature = heatwave?.normalMaxC;
+    const normalMonth = viewingHistory
+      ? myanmarMonthNumber(Number(selectedHistoryTimestamp))
+      : myanmarMonthNumber();
+    const normalTemperature =
+      heatwave?.monthlyNormals?.[String(normalMonth)] ??
+      (!viewingHistory ? heatwave?.normalMaxC : undefined);
     const departure =
       reading && Number.isFinite(normalTemperature)
         ? reading.temperature - normalTemperature
