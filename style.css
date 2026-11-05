@@ -263,6 +263,7 @@ body {
 }
 
 .leaflet-tooltip.region-tooltip {
+  width: min(30rem, calc(100vw - 2rem));
   max-width: min(30rem, calc(100vw - 2rem));
   box-sizing: border-box;
   border: 1px solid rgb(233 201 154 / 44%);
@@ -274,7 +275,7 @@ body {
   font-size: 0.82rem;
   line-height: 1.5;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .leaflet-tooltip.region-tooltip::before {

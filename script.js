@@ -676,7 +676,8 @@ async function loadRegionBoundaries() {
       regionStations.set(layer, nearestCity(regionAnchor(feature, layer)));
       layer.bindTooltip("", {
         className: "region-tooltip",
-        direction: "auto",
+        direction: "center",
+        maxWidth: 480,
         sticky: true,
         opacity: 1,
       });
@@ -771,7 +772,7 @@ function updateRegionStyles() {
       fillOpacity: reading ? 0.42 : 0.12,
     });
     layer.setTooltipContent(
-      `${name}: Temperature: ${reading ? `${reading.temperature.toFixed(1)}°C` : "Unavailable"}. Humidity: ${reading?.humidity === null ? "Unavailable" : reading ? `${reading.humidity.toFixed(0)}%` : "Unavailable"}. Heat index: ${reading?.heatIndex === null || !reading ? "Unavailable" : `${reading.heatIndex.toFixed(1)}°C (${reading.alertLevel} alert)`}. Local 90th-percentile heat-index threshold (${HISTORICAL_YEARS} full years): ${thresholdText}. Heatwave status: ${heatwaveStatus}. Nearest station ${city?.name || "unavailable"} · ${reading?.observedAt == null ? "observation time unavailable" : formatObservationTime(reading.observedAt)}`,
+      `${name} | T ${reading ? `${reading.temperature.toFixed(1)}°C` : "Unavailable"} | RH ${reading?.humidity === null ? "Unavailable" : reading ? `${reading.humidity.toFixed(0)}%` : "Unavailable"} | HI ${reading?.heatIndex === null || !reading ? "Unavailable" : `${reading.heatIndex.toFixed(1)}°C`} | P90 (${HISTORICAL_YEARS}y) ${thresholdText} | ${heatwaveStatus} | ${city?.name || "unavailable"} station | ${reading?.observedAt == null ? "time unavailable" : formatObservationTime(reading.observedAt)}`,
     );
   });
 }
