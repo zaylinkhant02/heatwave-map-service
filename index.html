@@ -17,7 +17,11 @@
         <details id="map-controls" class="map-controls">
           <summary class="map-controls-toggle">Map controls</summary>
           <div class="map-controls-content">
-            <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+            <div id="status" class="status" hidden>
+              <span id="status-message" class="status-message" role="status" aria-live="polite"></span>
+              <button id="status-dismiss" class="status-dismiss" type="button"
+                aria-label="Dismiss warning or error" title="Dismiss warning or error">×</button>
+            </div>
             <p id="data-time" class="data-time" aria-live="polite" hidden></p>
             <label class="history-control" for="history-range">
               <span>History · select a date and time</span>

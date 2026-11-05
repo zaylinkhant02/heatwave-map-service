@@ -119,14 +119,7 @@ export class WeatherCache {
       ) {
         return jsonResponse({ error: "Invalid city or historical date range" }, 400);
       }
-      if (!this.env.TOMORROW_API_KEY) {
-        return jsonResponse(
-          { error: "Historical weather is not configured on the Cloudflare Worker." },
-          503,
-        );
-      }
-
-      const cacheKey = `historical:${city.id}`;
+      const cacheKey = `historical:open-meteo:${city.id}`;
       const cached = await this.ctx.storage.get(cacheKey);
       if (
         cached?.startTime === startTime &&
@@ -141,7 +134,6 @@ export class WeatherCache {
           city,
           startTime,
           endTime,
-          this.env.TOMORROW_API_KEY,
         )
           .then(async (points) => {
             const result = { cityId: city.id, startTime, endTime, fetchedAt: Date.now(), points };
@@ -401,7 +393,7 @@ function describeUpstreamError(status, body, apiKey) {
 
   if (status === 403) {
     const advice =
-      "Check the Worker TOMORROW_API_KEY and Tomorrow.io account/API access.";
+      "Check the Worker TOMORROW_API_KEY and Tomorrow.io realtime API access.";
     return `Tomorrow.io HTTP 403${detail ? `: ${detail}` : ""}. ${advice}`;
   }
   return `Tomorrow.io HTTP ${status}${detail ? `: ${detail}` : ""}`;
@@ -445,54 +437,62 @@ async function fetchWeather(city, apiKey) {
   });
 }
 
-async function fetchHistoricalWeather(city, startTime, endTime, apiKey) {
-  const url = new URL("https://api.tomorrow.io/v4/timelines");
-  url.searchParams.set("location", `${city.lat},${city.lon}`);
-  url.searchParams.set("units", "metric");
-  url.searchParams.set("fields", "temperature,humidity");
-  url.searchParams.set("timesteps", "1d");
-  url.searchParams.set("startTime", startTime);
-  url.searchParams.set("endTime", endTime);
-  url.searchParams.set("apikey", apiKey);
+async function fetchHistoricalWeather(city, startTime, endTime) {
+  const inclusiveEndDate = new Date(
+    Date.parse(endTime) - 24 * 60 * 60 * 1000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const url = new URL("https://archive-api.open-meteo.com/v1/archive");
+  url.searchParams.set("latitude", String(city.lat));
+  url.searchParams.set("longitude", String(city.lon));
+  url.searchParams.set("start_date", startTime.slice(0, 10));
+  url.searchParams.set("end_date", inclusiveEndDate);
+  url.searchParams.set("hourly", "temperature_2m,relative_humidity_2m");
+  url.searchParams.set("timezone", "UTC");
 
   const upstream = await fetch(url, {
     method: "GET",
     headers: { Accept: "application/json" },
   });
   const body = await upstream.text();
+  let payload;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    throw new Error("Open-Meteo returned invalid historical weather data");
+  }
   if (!upstream.ok) {
-    const error = new Error(describeUpstreamError(upstream.status, body, apiKey));
+    const detail = payload?.reason || payload?.error || body.trim();
+    const error = new Error(
+      `Open-Meteo HTTP ${upstream.status}${detail ? `: ${detail}` : ""}`,
+    );
     error.status = upstream.status;
     error.retryAfter = upstream.headers.get("Retry-After");
     throw error;
   }
 
-  let payload;
-  try {
-    payload = JSON.parse(body);
-  } catch {
-    throw new Error("Tomorrow.io returned invalid historical weather data");
-  }
-  const intervals = payload?.data?.timelines?.[0]?.intervals;
-  if (!Array.isArray(intervals)) {
-    throw new Error("Tomorrow.io response did not contain historical intervals");
+  const hourly = payload?.hourly;
+  if (
+    !Array.isArray(hourly?.time) ||
+    !Array.isArray(hourly?.temperature_2m) ||
+    !Array.isArray(hourly?.relative_humidity_2m) ||
+    hourly.temperature_2m.length !== hourly.time.length ||
+    hourly.relative_humidity_2m.length !== hourly.time.length
+  ) {
+    throw new Error("Open-Meteo response did not contain hourly temperature and humidity");
   }
 
   const points = [];
-  for (const interval of intervals) {
-    const rawTemperature = interval?.values?.temperature;
-    const rawHumidity = interval?.values?.humidity;
-    if (
-      (typeof rawTemperature !== "number" && typeof rawTemperature !== "string") ||
-      String(rawTemperature).trim() === "" ||
-      (typeof rawHumidity !== "number" && typeof rawHumidity !== "string") ||
-      String(rawHumidity).trim() === ""
-    ) {
+  for (let index = 0; index < hourly.time.length; index += 1) {
+    const rawTemperature = hourly.temperature_2m[index];
+    const rawHumidity = hourly.relative_humidity_2m[index];
+    if (typeof rawTemperature !== "number" || typeof rawHumidity !== "number") {
       continue;
     }
 
-    const temperature = Number(rawTemperature);
-    const humidity = Number(rawHumidity);
+    const temperature = rawTemperature;
+    const humidity = rawHumidity;
     if (
       Number.isFinite(temperature) &&
       Number.isFinite(humidity) &&
@@ -503,7 +503,7 @@ async function fetchHistoricalWeather(city, startTime, endTime, apiKey) {
     }
   }
   if (points.length === 0) {
-    throw new Error("Tomorrow.io returned no valid historical temperature and humidity data");
+    throw new Error("Open-Meteo returned no valid historical temperature and humidity data");
   }
   return points;
 }

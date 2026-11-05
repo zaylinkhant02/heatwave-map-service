@@ -31,11 +31,12 @@ as an error.
 The API exposes `/api/weather/realtime` for the latest snapshot and
 `/api/weather/history` for the list of recorded times. Add `?at=<timestamp>` to
 that history endpoint to retrieve one saved reading. `/api/weather/historical`
-fetches daily temperature and humidity for a city over the previous five
-completed calendar years from Tomorrow.io and caches it in the Durable Object.
-The map calculates each city's 90th-percentile heat-index threshold from those
-samples. This endpoint requires historical Timeline API access on the
-Tomorrow.io account; a failed request leaves that city's threshold unavailable.
+fetches hourly temperature and relative humidity for a city over the previous
+five completed calendar years from the Open-Meteo Archive API and caches it in
+the Durable Object. The map calculates each city's 90th-percentile heat-index
+threshold from those samples. This historical feed does not require Tomorrow.io
+Timeline API access. Historical weather is provided by
+[Open-Meteo](https://open-meteo.com/); live readings still use Tomorrow.io.
 The hourly Cron Trigger is configured in `wrangler.toml`.
 
 The Vercel frontend calls

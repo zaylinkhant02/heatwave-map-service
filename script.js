@@ -30,22 +30,34 @@ const cities = [
 
 const mapElement = document.getElementById("map");
 const statusElement = document.getElementById("status");
+const statusMessageElement = document.getElementById("status-message");
+const statusDismissElement = document.getElementById("status-dismiss");
 const dataTimeElement = document.getElementById("data-time");
 const historyRange = document.getElementById("history-range");
 const historyTimeElement = document.getElementById("history-time");
 const mapControls = document.getElementById("map-controls");
+let dismissedStatusMessage = "";
 
 function showStatus(message) {
-  statusElement.textContent = message;
+  if (statusMessageElement.textContent !== message) {
+    dismissedStatusMessage = "";
+  }
+  statusMessageElement.textContent = message;
   statusElement.title = message;
-  statusElement.hidden = false;
+  statusElement.hidden = dismissedStatusMessage === message;
 }
 
 function hideStatus() {
   statusElement.hidden = true;
-  statusElement.textContent = "";
+  statusMessageElement.textContent = "";
   statusElement.removeAttribute("title");
+  dismissedStatusMessage = "";
 }
+
+statusDismissElement.addEventListener("click", () => {
+  dismissedStatusMessage = statusMessageElement.textContent;
+  statusElement.hidden = true;
+});
 
 if (typeof L === "undefined") {
   showStatus("The map library could not be loaded. Check your internet connection.");
@@ -86,7 +98,7 @@ mapPanelElement.addEventListener("pointerdown", (event) => {
 L.tileLayer(TILE_URL, {
   maxZoom: 20,
   attribution:
-    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Historical weather <a href="https://open-meteo.com/">Open-Meteo</a>',
 }).addTo(map);
 
 const cityReadings = new Map();
@@ -677,7 +689,7 @@ async function loadRegionBoundaries() {
       layer.bindTooltip("", {
         className: "region-tooltip",
         direction: "center",
-        maxWidth: 480,
+        maxWidth: 320,
         sticky: true,
         opacity: 1,
       });
@@ -771,9 +783,35 @@ function updateRegionStyles() {
       fillColor: reading?.color || NEUTRAL_COLOR,
       fillOpacity: reading ? 0.42 : 0.12,
     });
-    layer.setTooltipContent(
-      `${name}\nTemperature: ${reading ? `${reading.temperature.toFixed(1)}°C` : "Unavailable"}\nHumidity: ${reading?.humidity === null ? "Unavailable" : reading ? `${reading.humidity.toFixed(0)}%` : "Unavailable"}\nHeat index: ${reading?.heatIndex === null || !reading ? "Unavailable" : `${reading.heatIndex.toFixed(1)}°C`}\nLocal 90th-percentile heat-index threshold (${HISTORICAL_YEARS} years): ${thresholdText}\nHeatwave status: ${heatwaveStatus}\nNearest station: ${city?.name || "unavailable"}\nObservation time: ${reading?.observedAt == null ? "Unavailable" : formatObservationTime(reading.observedAt)}`,
-    );
+    const tooltip = document.createElement("div");
+    tooltip.className = "region-tooltip-content";
+
+    const title = document.createElement("strong");
+    title.className = "region-tooltip-title";
+    title.textContent = name;
+    tooltip.append(title);
+
+    const station = document.createElement("p");
+    station.className = "region-tooltip-station";
+    station.textContent = `Nearest station: ${city?.name || "unavailable"}`;
+    tooltip.append(station);
+
+    const heatIndex = document.createElement("p");
+    heatIndex.className = "region-tooltip-heat-index";
+    heatIndex.textContent = `Heat index: ${reading?.heatIndex === null || !reading ? "Unavailable" : `${reading.heatIndex.toFixed(1)}°C`}`;
+    tooltip.append(heatIndex);
+
+    const thresholdRow = document.createElement("p");
+    thresholdRow.className = "region-tooltip-threshold";
+    thresholdRow.textContent = `90th-percentile threshold: ${thresholdText}`;
+    tooltip.append(thresholdRow);
+
+    const status = document.createElement("p");
+    status.className = "region-tooltip-status";
+    status.textContent = heatwaveStatus;
+    tooltip.append(status);
+
+    layer.setTooltipContent(tooltip);
   });
 }
 
