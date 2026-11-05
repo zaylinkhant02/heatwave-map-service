@@ -155,7 +155,13 @@ export class WeatherCache {
       try {
         return jsonResponse(await this.historicalPromises.get(city.id), 200);
       } catch (error) {
-        return jsonResponse({ error: error.message }, 502);
+        const status = Number.isInteger(error.status) ? error.status : 502;
+        const retryAfter = error.retryAfter;
+        return jsonResponse(
+          { error: error.message },
+          status,
+          retryAfter ? { "Retry-After": retryAfter } : {},
+        );
       }
     }
 
@@ -455,9 +461,10 @@ async function fetchHistoricalWeather(city, startTime, endTime, apiKey) {
   });
   const body = await upstream.text();
   if (!upstream.ok) {
-    throw new Error(
-      describeUpstreamError(upstream.status, body, apiKey),
-    );
+    const error = new Error(describeUpstreamError(upstream.status, body, apiKey));
+    error.status = upstream.status;
+    error.retryAfter = upstream.headers.get("Retry-After");
+    throw error;
   }
 
   let payload;

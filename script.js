@@ -215,11 +215,17 @@ function updateRefreshStatus() {
         (city) => !Number.isFinite(cityClimatologies.get(city.id)?.percentile),
       )
     : [];
+  const baselineFailure = unavailableBaselines
+    .map((city) => {
+      const error = climatologyErrors.get(city.id);
+      return error ? `${city.name}: ${error}` : "";
+    })
+    .find(Boolean);
   const messages = [
     regionBoundaryError,
     historyError,
     unavailableBaselines.length > 0
-      ? `90th-percentile heat-index threshold unavailable for ${unavailableBaselines.length} ${unavailableBaselines.length === 1 ? "city" : "cities"}`
+      ? `90th-percentile heat-index threshold unavailable for ${unavailableBaselines.length} ${unavailableBaselines.length === 1 ? "city" : "cities"}${baselineFailure ? ` · ${baselineFailure}` : ""}`
       : "",
     unavailableCities.length > 0 ? latestError : "",
   ].filter(Boolean);
