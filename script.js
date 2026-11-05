@@ -4,16 +4,20 @@ const PROXY_URL =
   "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime";
 const HISTORY_URL =
   "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/history";
-const HISTORICAL_URL =
-  "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/historical";
+const HEATWAVE_URL =
+  "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/heatwave";
 const BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM0/geoBoundaries-MMR-ADM0.geojson";
 const REGION_BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson";
 const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const SERVER_POLL_INTERVAL_MS = 15 * 60 * 1000;
-const HISTORICAL_YEARS = 5;
 const NEUTRAL_COLOR = "#7b8794";
+const HEATWAVE_STATUS_COLORS = {
+  normal: "#475569",
+  watch: "#facc15",
+  warning: "#fb923c",
+};
 
 const cities = [
   { id: "yangon", name: "Yangon", lat: 16.8661, lon: 96.1951 },
@@ -102,24 +106,18 @@ L.tileLayer(TILE_URL, {
 }).addTo(map);
 
 const cityReadings = new Map();
-const cityClimatologies = new Map();
-const climatologyErrors = new Map();
+const cityHeatwaveData = new Map();
 const regionStations = new WeakMap();
 let regionLayer;
 let regionBoundaryError = "";
 let historyError = "";
 let latestError = "";
+let heatwaveError = "";
 let historyRecords = [];
 let selectedHistoryTimestamp = "";
 let viewingHistory = false;
 let refreshSequence = 0;
 let historyRequestSequence = 0;
-let climatologyRequestSequence = 0;
-let activeClimatologyRequestId = 0;
-let climatologyPending = 0;
-let climatologyFetchComplete = false;
-let climatologyLoadComplete = false;
-let climatologyWorkerError = "";
 
 let worker;
 try {
@@ -133,38 +131,6 @@ let refreshState = null;
 
 worker.addEventListener("message", (event) => {
   const message = event.data;
-  if (
-    message?.type === "climatology-result" ||
-    message?.type === "climatology-error"
-  ) {
-    if (message.requestId !== activeClimatologyRequestId) {
-      return;
-    }
-
-    const city = cities.find((item) => item.id === message.cityId);
-    if (!city) {
-      return;
-    }
-
-    climatologyPending = Math.max(0, climatologyPending - 1);
-    if (message.type === "climatology-result") {
-      cityClimatologies.set(city.id, {
-        percentile: message.percentile,
-        sampleCount: message.sampleCount,
-      });
-      climatologyErrors.delete(city.id);
-    } else {
-      cityClimatologies.set(city.id, { percentile: null });
-      climatologyErrors.set(city.id, message.error);
-    }
-    if (climatologyFetchComplete && climatologyPending === 0) {
-      climatologyLoadComplete = true;
-    }
-    updateRegionStyles();
-    updateRefreshStatus();
-    return;
-  }
-
   if (!message || !refreshState || message.refreshId !== refreshState.id) {
     return;
   }
@@ -177,10 +143,6 @@ worker.addEventListener("message", (event) => {
   if (message.type === "result") {
     cityReadings.set(city.id, {
       temperature: message.temperature,
-      humidity: message.humidity,
-      heatIndex: message.heatIndex,
-      color: message.color,
-      alertLevel: message.alertLevel,
       observedAt: parseObservationTime(message.observedAt),
     });
   } else {
@@ -195,16 +157,6 @@ worker.addEventListener("message", (event) => {
 worker.addEventListener("error", (event) => {
   event.preventDefault();
   showStatus(`Weather worker error: ${event.message || "unknown error"}`);
-  climatologyWorkerError = event.message || "Historical weather processing failed";
-  climatologyPending = 0;
-  climatologyFetchComplete = true;
-  climatologyLoadComplete = true;
-  for (const city of cities) {
-    if (!Number.isFinite(cityClimatologies.get(city.id)?.percentile)) {
-      cityClimatologies.set(city.id, { percentile: null });
-      climatologyErrors.set(city.id, climatologyWorkerError);
-    }
-  }
   if (refreshState) {
     refreshState.errors.push("Weather data processing failed");
     refreshState.completed = cities.length;
@@ -222,23 +174,10 @@ function finishCityRequest() {
 
 function updateRefreshStatus() {
   const unavailableCities = cities.filter((city) => !cityReadings.has(city.id));
-  const unavailableBaselines = climatologyLoadComplete
-    ? cities.filter(
-        (city) => !Number.isFinite(cityClimatologies.get(city.id)?.percentile),
-      )
-    : [];
-  const baselineFailure = unavailableBaselines
-    .map((city) => {
-      const error = climatologyErrors.get(city.id);
-      return error ? `${city.name}: ${error}` : "";
-    })
-    .find(Boolean);
   const messages = [
     regionBoundaryError,
     historyError,
-    unavailableBaselines.length > 0
-      ? `90th-percentile heat-index threshold unavailable for ${unavailableBaselines.length} ${unavailableBaselines.length === 1 ? "city" : "cities"}${baselineFailure ? ` · ${baselineFailure}` : ""}`
-      : "",
+    heatwaveError,
     unavailableCities.length > 0 ? latestError : "",
   ].filter(Boolean);
 
@@ -268,10 +207,7 @@ function updateRefreshStatus() {
   statusElement.title = [
     ...(regionBoundaryError ? [regionBoundaryError] : []),
     ...(historyError ? [historyError] : []),
-    ...unavailableBaselines.map((city) => {
-      const error = climatologyErrors.get(city.id);
-      return `${city.name}: ${error || "no historical baseline available"}`;
-    }),
+    ...(heatwaveError ? [heatwaveError] : []),
     ...(unavailableCities.length > 0 && latestError ? [latestError] : []),
     ...(refreshState && unavailableCities.length > 0 ? refreshState.errors : []),
   ].join("\n");
@@ -282,6 +218,7 @@ function showRefreshError(message) {
   const statusMessage = [
     regionBoundaryError,
     historyError,
+    heatwaveError,
     cachedReadingsComplete ? "" : message,
   ]
     .filter(Boolean)
@@ -303,14 +240,21 @@ function parseObservationTime(value) {
 }
 
 function formatObservationTime(timestamp) {
-  return new Intl.DateTimeFormat(undefined, {
-    year: "numeric",
+  const parts = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
+    year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-    timeZoneName: "short",
-  }).format(timestamp);
+    hour12: true,
+    timeZone: "Asia/Yangon",
+  }).formatToParts(timestamp);
+  const valueFor = (type) => parts.find((part) => part.type === type)?.value || "";
+  return `${valueFor("month")} ${valueFor("day")}, ${valueFor("year")}, ${valueFor("hour")}:${valueFor("minute")} ${valueFor("dayPeriod")} Myanmar time`;
+}
+
+function formatCelsius(temperature) {
+  return `${temperature.toFixed(1)}°C`;
 }
 
 function updateDataTime() {
@@ -348,83 +292,42 @@ function processCityWeather(city, payload, state) {
   });
 }
 
-function historicalDateRange() {
-  const endYear = new Date().getUTCFullYear();
-  return {
-    startTime: new Date(Date.UTC(endYear - HISTORICAL_YEARS, 0, 1)).toISOString(),
-    endTime: new Date(Date.UTC(endYear, 0, 1)).toISOString(),
-  };
-}
-
-async function fetchHistoricalWeather(city, startTime, endTime) {
-  const url = new URL(HISTORICAL_URL);
-  url.searchParams.set("cityId", city.id);
-  url.searchParams.set("startTime", startTime);
-  url.searchParams.set("endTime", endTime);
-
-  const response = await fetch(url, { cache: "no-store" });
-  const responseText = await response.text();
-  let result;
+async function loadHeatwaveForecast() {
   try {
-    result = JSON.parse(responseText);
-  } catch {
-    throw new Error(`historical weather service returned invalid JSON (HTTP ${response.status})`);
-  }
-  if (!response.ok) {
-    throw new Error(
-      `historical weather service returned HTTP ${response.status}: ${result?.error || responseText}`,
-    );
-  }
-  if (!Array.isArray(result?.points)) {
-    throw new Error("historical weather service returned no data points");
-  }
-  return result.points;
-}
-
-async function loadClimatologies() {
-  const requestId = ++climatologyRequestSequence;
-  activeClimatologyRequestId = requestId;
-  climatologyPending = 0;
-  climatologyFetchComplete = false;
-  climatologyLoadComplete = false;
-  climatologyWorkerError = "";
-  cityClimatologies.clear();
-  climatologyErrors.clear();
-
-  const { startTime, endTime } = historicalDateRange();
-  for (let index = 0; index < cities.length; index += 1) {
-    const city = cities[index];
-    if (climatologyWorkerError) {
-      cityClimatologies.set(city.id, { percentile: null });
-      climatologyErrors.set(city.id, climatologyWorkerError);
-      continue;
-    }
-    if (index > 0) {
-      await new Promise((resolve) => window.setTimeout(resolve, 1100));
-    }
-
+    const response = await fetch(HEATWAVE_URL, { cache: "no-store" });
+    const responseText = await response.text();
+    let result;
     try {
-      const points = await fetchHistoricalWeather(city, startTime, endTime);
-      if (climatologyWorkerError) {
-        continue;
-      }
-      climatologyPending += 1;
-      worker.postMessage({
-        type: "process-climatology",
-        requestId,
-        cityId: city.id,
-        points,
-      });
-    } catch (error) {
-      cityClimatologies.set(city.id, { percentile: null });
-      climatologyErrors.set(city.id, error.message);
-      updateRegionStyles();
-      updateRefreshStatus();
+      result = JSON.parse(responseText);
+    } catch {
+      throw new Error(`heatwave service returned invalid JSON (HTTP ${response.status})`);
     }
-  }
+    if (!response.ok) {
+      throw new Error(
+        `heatwave service returned HTTP ${response.status}: ${result?.error || responseText}`,
+      );
+    }
+    if (!result?.cities || typeof result.cities !== "object") {
+      throw new Error("heatwave service returned no regional forecast data");
+    }
 
-  climatologyFetchComplete = true;
-  climatologyLoadComplete = climatologyPending === 0;
+    cityHeatwaveData.clear();
+    for (const [cityId, data] of Object.entries(result.cities)) {
+      if (data) {
+        cityHeatwaveData.set(cityId, data);
+      }
+    }
+    const failedCities = Array.isArray(result.errors) ? result.errors : [];
+    heatwaveError =
+      failedCities.length > 0
+        ? `Forecast or regional normal unavailable: ${failedCities
+            .map((failure) => cities.find((city) => city.id === failure.cityId)?.name || failure.cityId)
+            .join(", ")}`
+        : "";
+  } catch (error) {
+    cityHeatwaveData.clear();
+    heatwaveError = error.message;
+  }
   updateRegionStyles();
   updateRefreshStatus();
 }
@@ -451,28 +354,29 @@ function renderWeather(cityPayloads, errors = [], isHistorical = false) {
 }
 
 function renderHistoryOptions() {
-  historyRange.max = String(historyRecords.length);
-  historyRange.disabled = historyRecords.length === 0;
-  if (!selectedHistoryTimestamp) {
-    historyRange.value = String(historyRecords.length);
+  if (historyRecords.length === 0) {
+    historyRange.min = "0";
+    historyRange.max = "0";
+    historyRange.value = "0";
+    historyRange.disabled = true;
     historyTimeElement.textContent =
-      historyRecords.length === 0
-        ? "No saved history yet; the first record is saved after the next hourly collection."
-        : "Latest available";
+      "No saved history yet; the first record is saved after the next hourly collection.";
     return;
   }
 
+  historyRange.min = String(historyRecords[0].capturedAt);
+  historyRange.max = String(historyRecords[historyRecords.length - 1].capturedAt);
+  historyRange.disabled = historyRecords.length === 0;
   const selectedIndex = historyRecords.findIndex(
     (record) => String(record.capturedAt) === selectedHistoryTimestamp,
   );
-  if (selectedIndex < 0) {
-    selectedHistoryTimestamp = "";
-    historyRange.value = String(historyRecords.length);
-    historyTimeElement.textContent = "Latest available";
-    return;
-  }
-  historyRange.value = String(selectedIndex);
-  historyTimeElement.textContent = formatObservationTime(historyRecords[selectedIndex].capturedAt);
+  const selectedRecord =
+    selectedIndex >= 0
+      ? historyRecords[selectedIndex]
+      : historyRecords[historyRecords.length - 1];
+  selectedHistoryTimestamp = String(selectedRecord.capturedAt);
+  historyRange.value = selectedHistoryTimestamp;
+  historyTimeElement.textContent = formatObservationTime(selectedRecord.capturedAt);
 }
 
 async function loadHistory() {
@@ -491,15 +395,22 @@ async function loadHistory() {
 
     const result = JSON.parse(responseText);
     historyRecords = Array.isArray(result.records) ? result.records : [];
+    historyRecords.sort((left, right) => left.capturedAt - right.capturedAt);
     historyError = "";
+    const previousSelection = selectedHistoryTimestamp;
     const selectionExpired =
       selectedHistoryTimestamp &&
       !historyRecords.some((record) => String(record.capturedAt) === selectedHistoryTimestamp);
-    if (selectionExpired) {
-      selectedHistoryTimestamp = "";
-    }
     renderHistoryOptions();
-    if (selectionExpired) {
+    if (
+      historyRecords.length > 0 &&
+      (!previousSelection || selectionExpired ||
+        previousSelection !== selectedHistoryTimestamp)
+    ) {
+      historyRequestSequence += 1;
+      showHistoryRecord(selectedHistoryTimestamp);
+    } else if (historyRecords.length === 0 && previousSelection) {
+      selectedHistoryTimestamp = "";
       historyRequestSequence += 1;
       refreshWeather();
     }
@@ -537,7 +448,7 @@ async function showHistoryRecord(timestamp) {
       cityPayloads[cityId] = {
         data: {
           time: reading.observedAt,
-          values: { temperature: reading.temperature, humidity: reading.humidity },
+          values: { temperature: reading.temperature },
         },
       };
     }
@@ -552,19 +463,26 @@ async function showHistoryRecord(timestamp) {
 }
 
 historyRange.addEventListener("input", () => {
-  const selectedIndex = Number(historyRange.value);
-  if (selectedIndex >= historyRecords.length) {
-    selectedHistoryTimestamp = "";
-    historyRequestSequence += 1;
-    historyError = "";
-    historyTimeElement.textContent = "Latest available";
-    refreshWeather();
+  const requestedTimestamp = Number(historyRange.value);
+  if (historyRecords.length === 0 || !Number.isFinite(requestedTimestamp)) {
     return;
   }
 
-  const record = historyRecords[selectedIndex];
-  selectedHistoryTimestamp = String(record.capturedAt);
+  const record = historyRecords.reduce((nearest, candidate) =>
+    Math.abs(candidate.capturedAt - requestedTimestamp) <
+    Math.abs(nearest.capturedAt - requestedTimestamp)
+      ? candidate
+      : nearest,
+  );
+  const timestamp = String(record.capturedAt);
+  historyRange.value = timestamp;
   historyTimeElement.textContent = formatObservationTime(record.capturedAt);
+  if (selectedHistoryTimestamp === timestamp) {
+    return;
+  }
+
+  selectedHistoryTimestamp = timestamp;
+  historyError = "";
   showHistoryRecord(selectedHistoryTimestamp);
 });
 
@@ -657,8 +575,10 @@ async function loadBoundary() {
 
     refreshWeather();
     loadHistory();
+    loadHeatwaveForecast();
     window.setInterval(() => {
       loadHistory();
+      loadHeatwaveForecast();
       if (!selectedHistoryTimestamp) {
         refreshWeather();
       }
@@ -748,6 +668,67 @@ function nearestCity(center) {
   }, { city: null, distance: Number.POSITIVE_INFINITY }).city;
 }
 
+function heatwaveStatusForForecast(data) {
+  if (
+    !Number.isFinite(data?.normalMaxC) ||
+    !Array.isArray(data.forecast) ||
+    data.forecast.length === 0
+  ) {
+    return { key: "unavailable", label: "Forecast or regional normal unavailable" };
+  }
+
+  let maxDeparture = Number.NEGATIVE_INFINITY;
+  let consecutiveWarningDays = 0;
+  let previousDate = null;
+  let warningIssued = false;
+
+  for (const day of data.forecast) {
+    if (typeof day.date !== "string" || !Number.isFinite(day.maxC)) {
+      consecutiveWarningDays = 0;
+      previousDate = null;
+      continue;
+    }
+    const dateTimestamp = Date.parse(`${day.date}T00:00:00Z`);
+    if (!Number.isFinite(dateTimestamp)) {
+      consecutiveWarningDays = 0;
+      previousDate = null;
+      continue;
+    }
+
+    const departure = day.maxC - data.normalMaxC;
+    maxDeparture = Math.max(maxDeparture, departure);
+    const isConsecutiveDay =
+      previousDate !== null && dateTimestamp - previousDate === 24 * 60 * 60 * 1000;
+    consecutiveWarningDays =
+      departure >= 7 ? (isConsecutiveDay ? consecutiveWarningDays + 1 : 1) : 0;
+    if (consecutiveWarningDays >= 3) {
+      warningIssued = true;
+    }
+    previousDate = dateTimestamp;
+  }
+
+  if (maxDeparture === Number.NEGATIVE_INFINITY) {
+    return { key: "unavailable", label: "No valid forecast temperatures" };
+  }
+
+  if (warningIssued) {
+    return {
+      key: "warning",
+      label: "Warning — 7°C or more above normal for 3 consecutive forecast days",
+    };
+  }
+  if (maxDeparture >= 5) {
+    return {
+      key: "watch",
+      label:
+        maxDeparture >= 7
+          ? "Watch — 7°C or more above normal for fewer than 3 consecutive days"
+          : "Watch — forecast 5–6°C above normal",
+    };
+  }
+  return { key: "normal", label: "Normal — below watch level" };
+}
+
 function updateRegionStyles() {
   if (!regionLayer) {
     return;
@@ -761,27 +742,18 @@ function updateRegionStyles() {
       "Myanmar region";
     const city = regionStations.get(layer);
     const reading = city && cityReadings.get(city.id);
-    const climatology = city && cityClimatologies.get(city.id);
-    const threshold = climatology?.percentile;
-    const thresholdText = Number.isFinite(threshold)
-      ? `${threshold.toFixed(1)}°F`
-      : climatologyLoadComplete
-        ? "Unavailable"
-        : "Calculating";
-    const heatwaveStatus =
-      !reading || reading.heatIndex === null
-        ? "Unavailable"
-        : !climatologyLoadComplete && !Number.isFinite(threshold)
-          ? "Calculating"
-          : !Number.isFinite(threshold)
-            ? "Unavailable"
-            : reading.heatIndex >= threshold
-              ? "Heatwave threshold exceeded"
-              : "Below heatwave threshold";
+    const heatwave = city && cityHeatwaveData.get(city.id);
+    const heatwaveStatus = heatwaveStatusForForecast(heatwave);
+    const statusKey = heatwaveStatus.key;
+    const normalTemperature = heatwave?.normalMaxC;
+    const departure =
+      reading && Number.isFinite(normalTemperature)
+        ? reading.temperature - normalTemperature
+        : null;
 
     layer.setStyle({
-      fillColor: reading?.color || NEUTRAL_COLOR,
-      fillOpacity: reading ? 0.42 : 0.12,
+      fillColor: HEATWAVE_STATUS_COLORS[statusKey] || NEUTRAL_COLOR,
+      fillOpacity: statusKey === "unavailable" ? 0.12 : 0.48,
     });
     const tooltip = document.createElement("div");
     tooltip.className = "region-tooltip-content";
@@ -791,25 +763,38 @@ function updateRegionStyles() {
     title.textContent = name;
     tooltip.append(title);
 
+    const status = document.createElement("p");
+    status.className = `region-tooltip-status ${statusKey}`;
+    const statusHeading = document.createElement("strong");
+    statusHeading.textContent = `Status: ${heatwaveStatus.label}`;
+    status.append(statusHeading);
+    tooltip.append(status);
+
     const station = document.createElement("p");
     station.className = "region-tooltip-station";
     station.textContent = `Nearest station: ${city?.name || "unavailable"}`;
     tooltip.append(station);
 
-    const heatIndex = document.createElement("p");
-    heatIndex.className = "region-tooltip-heat-index";
-    heatIndex.textContent = `Heat Index: ${reading?.heatIndex === null || !reading ? "Unavailable" : `${reading.heatIndex.toFixed(1)}°F`}`;
-    tooltip.append(heatIndex);
+    const currentTemperature = document.createElement("p");
+    currentTemperature.className = "region-tooltip-temperature";
+    currentTemperature.textContent = `${viewingHistory ? "Recorded temp" : "Current temp"}: ${reading ? formatCelsius(reading.temperature) : "Unavailable"}`;
+    tooltip.append(currentTemperature);
 
-    const thresholdRow = document.createElement("p");
-    thresholdRow.className = "region-tooltip-threshold";
-    thresholdRow.textContent = `90th-percentile Heat Index threshold (Fahrenheit): ${thresholdText}`;
-    tooltip.append(thresholdRow);
+    const normalRow = document.createElement("p");
+    normalRow.className = "region-tooltip-normal";
+    normalRow.textContent = `Regional normal (average max): ${Number.isFinite(normalTemperature) ? formatCelsius(normalTemperature) : "Unavailable"}`;
+    tooltip.append(normalRow);
 
-    const status = document.createElement("p");
-    status.className = "region-tooltip-status";
-    status.textContent = heatwaveStatus;
-    tooltip.append(status);
+    const departureRow = document.createElement("p");
+    departureRow.className = "region-tooltip-departure";
+    departureRow.textContent = `Departure: ${Number.isFinite(departure) ? `${departure >= 0 ? "+" : ""}${formatCelsius(departure)}` : "Unavailable"}`;
+    tooltip.append(departureRow);
+
+    const forecastBasis = document.createElement("p");
+    forecastBasis.className = "region-tooltip-forecast-basis";
+    forecastBasis.textContent =
+      "Status uses 7-day daily maximums; a warning requires at least 7°C above normal for 3 consecutive days.";
+    tooltip.append(forecastBasis);
 
     layer.setTooltipContent(tooltip);
   });
@@ -857,5 +842,4 @@ function addOutsideMask(boundary) {
   }).addTo(map);
 }
 
-void loadClimatologies();
 void loadBoundary();

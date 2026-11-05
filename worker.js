@@ -2,7 +2,7 @@
 
 const WEATHER_ENDPOINT = "/api/weather/realtime";
 const HISTORY_ENDPOINT = "/api/weather/history";
-const HISTORICAL_ENDPOINT = "/api/weather/historical";
+const HEATWAVE_ENDPOINT = "/api/weather/heatwave";
 const WEATHER_SNAPSHOT_NAME = "myanmar-weather";
 const ALLOWED_ORIGINS = new Set([
   "https://myanmar-heatwaves-map.vercel.app",
@@ -25,13 +25,17 @@ export default {
     if (
       pathname !== WEATHER_ENDPOINT &&
       pathname !== HISTORY_ENDPOINT &&
-      pathname !== HISTORICAL_ENDPOINT
+      pathname !== HEATWAVE_ENDPOINT
     ) {
       return withCors(
         jsonResponse(
           {
             error: "Not found",
-            endpoints: [WEATHER_ENDPOINT, HISTORY_ENDPOINT, HISTORICAL_ENDPOINT],
+            endpoints: [
+              WEATHER_ENDPOINT,
+              HISTORY_ENDPOINT,
+              HEATWAVE_ENDPOINT,
+            ],
           },
           404,
         ),
@@ -70,8 +74,8 @@ export default {
     const resource =
       pathname === HISTORY_ENDPOINT
         ? "history"
-        : pathname === HISTORICAL_ENDPOINT
-          ? "historical"
+        : pathname === HEATWAVE_ENDPOINT
+          ? "heatwave"
           : "snapshot";
     const response = await cache.fetch(`https://weather-cache/${resource}${url.search}`);
     return withCors(response, origin);
@@ -91,68 +95,47 @@ export class WeatherCache {
     this.ctx = ctx;
     this.env = env;
     this.refreshPromise = null;
-    this.historicalPromises = new Map();
+    this.heatwavePromise = null;
   }
 
   async fetch(request) {
     const pathname = new URL(request.url).pathname;
-    if (pathname === "/historical") {
+    if (pathname === "/heatwave") {
       if (request.method !== "GET") {
         return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
       }
 
-      const url = new URL(request.url);
-      const city = WEATHER_CITIES.find(
-        (item) => item.id === url.searchParams.get("cityId"),
-      );
-      const startTime = url.searchParams.get("startTime");
-      const endTime = url.searchParams.get("endTime");
-      const currentYear = new Date().getUTCFullYear();
-      const expectedStartTime = new Date(
-        Date.UTC(currentYear - HISTORICAL_YEARS, 0, 1),
-      ).toISOString();
-      const expectedEndTime = new Date(Date.UTC(currentYear, 0, 1)).toISOString();
-      if (
-        !city ||
-        startTime !== expectedStartTime ||
-        endTime !== expectedEndTime
-      ) {
-        return jsonResponse({ error: "Invalid city or historical date range" }, 400);
-      }
-      const cacheKey = `historical:open-meteo:${city.id}`;
+      const { month } = currentMyanmarMonth();
+      const cacheKey = "heatwave:snapshot";
       const cached = await this.ctx.storage.get(cacheKey);
+      const cacheTtl =
+        cached?.errors?.length > 0
+          ? HEATWAVE_ERROR_CACHE_TTL_MS
+          : HEATWAVE_CACHE_TTL_MS;
       if (
-        cached?.startTime === startTime &&
-        cached?.endTime === endTime &&
-        Date.now() - cached.fetchedAt < HISTORICAL_CACHE_TTL_MS
+        cached?.month === month &&
+        Date.now() - cached.fetchedAt < cacheTtl
       ) {
         return jsonResponse(cached, 200);
       }
 
-      if (!this.historicalPromises.has(city.id)) {
-        const fetchPromise = fetchHistoricalWeather(
-          city,
-          startTime,
-          endTime,
-        )
-          .then(async (points) => {
-            const result = { cityId: city.id, startTime, endTime, fetchedAt: Date.now(), points };
-            await this.ctx.storage.put(cacheKey, result);
-            return result;
+      if (!this.heatwavePromise) {
+        this.heatwavePromise = fetchHeatwaveSnapshot(this.ctx.storage)
+          .then(async (snapshot) => {
+            await this.ctx.storage.put(cacheKey, snapshot);
+            return snapshot;
           })
-          .finally(() => this.historicalPromises.delete(city.id));
-        this.historicalPromises.set(city.id, fetchPromise);
+          .finally(() => {
+            this.heatwavePromise = null;
+          });
       }
 
       try {
-        return jsonResponse(await this.historicalPromises.get(city.id), 200);
+        return jsonResponse(await this.heatwavePromise, 200);
       } catch (error) {
-        const status = Number.isInteger(error.status) ? error.status : 502;
-        const retryAfter = error.retryAfter;
         return jsonResponse(
-          { error: error.message },
-          status,
-          retryAfter ? { "Retry-After": retryAfter } : {},
+          { error: `Could not load forecast and regional normals: ${error.message}` },
+          502,
         );
       }
     }
@@ -278,28 +261,18 @@ export class WeatherCache {
         const payload = JSON.parse(body);
         const values = payload?.data?.values;
         const rawTemperature = values?.temperature;
-        const rawHumidity = values?.humidity;
         const temperature = Number(rawTemperature);
-        const humidity = Number(rawHumidity);
         if (
           (typeof rawTemperature !== "number" && typeof rawTemperature !== "string") ||
           String(rawTemperature).trim() === "" ||
-          (typeof rawHumidity !== "number" && typeof rawHumidity !== "string") ||
-          String(rawHumidity).trim() === "" ||
-          !Number.isFinite(temperature) ||
-          !Number.isFinite(humidity) ||
-          humidity < 0 ||
-          humidity > 100
+          !Number.isFinite(temperature)
         ) {
-          throw new Error(
-            "Tomorrow.io response did not contain valid temperature and humidity",
-          );
+          throw new Error("Tomorrow.io response did not contain a valid temperature");
         }
 
         cities[city.id] = payload;
         freshReadings[city.id] = {
           temperature,
-          humidity,
           observedAt: payload?.data?.time || null,
         };
       } catch (error) {
@@ -410,7 +383,9 @@ const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const HISTORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_HISTORY_RECORDS = 90 * 24;
 const HISTORICAL_YEARS = 5;
-const HISTORICAL_CACHE_TTL_MS = 400 * 24 * 60 * 60 * 1000;
+const HEATWAVE_CACHE_TTL_MS = 60 * 60 * 1000;
+const HEATWAVE_ERROR_CACHE_TTL_MS = 5 * 60 * 1000;
+const MONTHLY_NORMAL_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const WEATHER_CITIES = [
   { id: "yangon", lat: 16.8661, lon: 96.1951 },
   { id: "naypyidaw", lat: 19.7633, lon: 96.0785 },
@@ -428,7 +403,7 @@ async function fetchWeather(city, apiKey) {
   const url = new URL("https://api.tomorrow.io/v4/weather/realtime");
   url.searchParams.set("location", `${city.lat},${city.lon}`);
   url.searchParams.set("units", "metric");
-  url.searchParams.set("fields", "temperature,humidity");
+  url.searchParams.set("fields", "temperature");
   url.searchParams.set("apikey", apiKey);
 
   return fetch(url, {
@@ -437,19 +412,57 @@ async function fetchWeather(city, apiKey) {
   });
 }
 
-async function fetchHistoricalWeather(city, startTime, endTime) {
-  const inclusiveEndDate = new Date(
-    Date.parse(endTime) - 24 * 60 * 60 * 1000,
-  )
-    .toISOString()
-    .slice(0, 10);
-  const url = new URL("https://archive-api.open-meteo.com/v1/archive");
+function currentMyanmarMonth() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Yangon",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const valueFor = (type) => parts.find((part) => part.type === type)?.value;
+  const year = Number(valueFor("year"));
+  const monthNumber = Number(valueFor("month"));
+  return {
+    year,
+    monthNumber,
+    month: `${year}-${String(monthNumber).padStart(2, "0")}`,
+  };
+}
+
+async function fetchHeatwaveSnapshot(storage) {
+  const { year, monthNumber, month } = currentMyanmarMonth();
+  const errors = [];
+  const cityEntries = await Promise.all(
+    WEATHER_CITIES.map(async (city) => {
+      try {
+        const [forecast, normal] = await Promise.all([
+          fetchDailyForecast(city),
+          fetchMonthlyNormal(city, year, monthNumber, storage),
+        ]);
+        return [city.id, { forecast, normalMaxC: normal.normalMaxC }];
+      } catch (error) {
+        errors.push({ cityId: city.id, message: error.message });
+        return [city.id, null];
+      }
+    }),
+  );
+  return {
+    month,
+    fetchedAt: Date.now(),
+    referenceYears: { start: year - HISTORICAL_YEARS, end: year - 1 },
+    cities: Object.fromEntries(cityEntries),
+    errors,
+  };
+}
+
+async function fetchDailyForecast(city) {
+  const url = new URL("https://api.open-meteo.com/v1/forecast");
   url.searchParams.set("latitude", String(city.lat));
   url.searchParams.set("longitude", String(city.lon));
-  url.searchParams.set("start_date", startTime.slice(0, 10));
-  url.searchParams.set("end_date", inclusiveEndDate);
-  url.searchParams.set("hourly", "temperature_2m,relative_humidity_2m");
-  url.searchParams.set("timezone", "UTC");
+  url.searchParams.set("daily", "temperature_2m_max");
+  url.searchParams.set("temperature_unit", "celsius");
+  url.searchParams.set("forecast_days", "7");
+  url.searchParams.set("timezone", "Asia/Yangon");
 
   const upstream = await fetch(url, {
     method: "GET",
@@ -460,52 +473,98 @@ async function fetchHistoricalWeather(city, startTime, endTime) {
   try {
     payload = JSON.parse(body);
   } catch {
-    throw new Error("Open-Meteo returned invalid historical weather data");
+    throw new Error("Open-Meteo returned invalid forecast data");
   }
   if (!upstream.ok) {
-    const detail = payload?.reason || payload?.error || body.trim();
-    const error = new Error(
-      `Open-Meteo HTTP ${upstream.status}${detail ? `: ${detail}` : ""}`,
+    throw new Error(
+      `Open-Meteo forecast HTTP ${upstream.status}: ${payload?.reason || payload?.error || body.trim()}`,
     );
-    error.status = upstream.status;
-    error.retryAfter = upstream.headers.get("Retry-After");
-    throw error;
   }
 
-  const hourly = payload?.hourly;
+  const daily = payload?.daily;
   if (
-    !Array.isArray(hourly?.time) ||
-    !Array.isArray(hourly?.temperature_2m) ||
-    !Array.isArray(hourly?.relative_humidity_2m) ||
-    hourly.temperature_2m.length !== hourly.time.length ||
-    hourly.relative_humidity_2m.length !== hourly.time.length
+    !Array.isArray(daily?.time) ||
+    !Array.isArray(daily?.temperature_2m_max) ||
+    daily.time.length !== daily.temperature_2m_max.length
   ) {
-    throw new Error("Open-Meteo response did not contain hourly temperature and humidity");
+    throw new Error("Open-Meteo forecast did not include daily maximum temperatures");
   }
 
-  const points = [];
-  for (let index = 0; index < hourly.time.length; index += 1) {
-    const rawTemperature = hourly.temperature_2m[index];
-    const rawHumidity = hourly.relative_humidity_2m[index];
-    if (typeof rawTemperature !== "number" || typeof rawHumidity !== "number") {
-      continue;
-    }
+  const forecast = daily.time.flatMap((date, index) => {
+    const maxC = daily.temperature_2m_max[index];
+    return typeof date === "string" && Number.isFinite(maxC) ? [{ date, maxC }] : [];
+  });
+  if (forecast.length === 0) {
+    throw new Error("Open-Meteo returned no valid daily maximum forecasts");
+  }
+  return forecast;
+}
 
-    const temperature = rawTemperature;
-    const humidity = rawHumidity;
-    if (
-      Number.isFinite(temperature) &&
-      Number.isFinite(humidity) &&
-      humidity >= 0 &&
-      humidity <= 100
-    ) {
-      points.push({ temperature, humidity });
-    }
+async function fetchMonthlyNormal(city, year, monthNumber, storage) {
+  const cacheKey = `heatwave-normal:${city.id}:${year}-${String(monthNumber).padStart(2, "0")}`;
+  const cached = await storage.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < MONTHLY_NORMAL_CACHE_TTL_MS) {
+    return cached;
   }
-  if (points.length === 0) {
-    throw new Error("Open-Meteo returned no valid historical temperature and humidity data");
+
+  const startYear = year - HISTORICAL_YEARS;
+  const endYear = year - 1;
+  const url = new URL("https://archive-api.open-meteo.com/v1/archive");
+  url.searchParams.set("latitude", String(city.lat));
+  url.searchParams.set("longitude", String(city.lon));
+  url.searchParams.set("start_date", `${startYear}-01-01`);
+  url.searchParams.set("end_date", `${endYear}-12-31`);
+  url.searchParams.set("daily", "temperature_2m_max");
+  url.searchParams.set("temperature_unit", "celsius");
+  url.searchParams.set("timezone", "Asia/Yangon");
+
+  const upstream = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  const body = await upstream.text();
+  let payload;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    throw new Error("Open-Meteo returned invalid historical normal data");
   }
-  return points;
+  if (!upstream.ok) {
+    throw new Error(
+      `Open-Meteo archive HTTP ${upstream.status}: ${payload?.reason || payload?.error || body.trim()}`,
+    );
+  }
+
+  const daily = payload?.daily;
+  if (
+    !Array.isArray(daily?.time) ||
+    !Array.isArray(daily?.temperature_2m_max) ||
+    daily.time.length !== daily.temperature_2m_max.length
+  ) {
+    throw new Error("Open-Meteo archive did not include daily maximum temperatures");
+  }
+
+  const matchingMonthMaxima = daily.temperature_2m_max.filter((maxC, index) => {
+    const date = daily.time[index];
+    return (
+      typeof date === "string" &&
+      Number(date.slice(5, 7)) === monthNumber &&
+      Number.isFinite(maxC)
+    );
+  });
+  if (matchingMonthMaxima.length === 0) {
+    throw new Error("Open-Meteo archive returned no valid temperatures for this month");
+  }
+
+  const normal = {
+    normalMaxC:
+      matchingMonthMaxima.reduce((total, maxC) => total + maxC, 0) /
+      matchingMonthMaxima.length,
+    sampleCount: matchingMonthMaxima.length,
+    fetchedAt: Date.now(),
+  };
+  await storage.put(cacheKey, normal);
+  return normal;
 }
 
 function delay(milliseconds) {

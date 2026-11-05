@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#111820">
-    <title>Myanmar Heat Map</title>
+    <title>Myanmar Heatwave Forecast</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111820'/%3E%3Cpath d='M32 10v28' stroke='%23fb923c' stroke-width='8' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='46' r='11' fill='%23ef4444'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link rel="stylesheet" href="style.css">
@@ -12,7 +12,7 @@
     <script src="script.js" defer></script>
   </head>
   <body>
-    <main id="map" aria-label="Map of heat index across Myanmar">
+    <main id="map" aria-label="Map of forecast heatwave status across Myanmar">
       <section class="map-panel" aria-label="Map information">
         <details id="map-controls" class="map-controls">
           <summary class="map-controls-toggle">Map controls</summary>
@@ -27,18 +27,16 @@
               <span>History · select a date and time</span>
               <input id="history-range" type="range" min="0" max="0" value="0" step="1"
                 aria-label="Select a recorded date and time">
-              <output id="history-time" for="history-range">Latest available</output>
+              <output id="history-time" for="history-range"></output>
             </label>
             <details class="legend" open>
-              <summary class="legend-toggle">Heat index</summary>
-              <div class="legend-content" aria-label="Regional heat index color ranges">
-                <div class="legend-item"><span class="swatch cool"></span><span>Below 80.1°F</span></div>
-                <div class="legend-item"><span class="swatch yellow"></span><span>80.1 to &lt;90.0°F</span></div>
-                <div class="legend-item"><span class="swatch orange"></span><span>90.0 to &lt;102.9°F</span></div>
-                <div class="legend-item"><span class="swatch rose"></span><span>102.9 to &lt;125.1°F</span></div>
-                <div class="legend-item"><span class="swatch hot"></span><span>125.1°F and above</span></div>
+              <summary class="legend-toggle">Heatwave Status</summary>
+              <div class="legend-content" aria-label="Heatwave status colors">
+                <div class="legend-item"><span class="swatch normal"></span><span>Normal</span></div>
+                <div class="legend-item"><span class="swatch watch"></span><span>Watch · 5°C+ without warning criteria</span></div>
+                <div class="legend-item"><span class="swatch warning"></span><span>Warning · 7°C+ for 3 consecutive days</span></div>
                 <div class="legend-item"><span class="swatch unavailable"></span><span>Unavailable</span></div>
-                <p class="legend-note">Each region tooltip shows its 90th-percentile Heat Index threshold (Fahrenheit).</p>
+                <p class="legend-note">Prototype estimate using a 7-day forecast and the average daily maximum for this month over the previous five complete years. This follows the DMH operational heatwave definition; heat-index-based Impact-Based Forecasting (IBF) is under development. This is not an official DMH warning.</p>
               </div>
             </details>
           </div>
