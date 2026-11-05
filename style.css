@@ -32,7 +32,7 @@ body {
 
 .map-panel {
   position: absolute;
-  z-index: 1000;
+  z-index: 650;
   bottom: 1rem;
   left: 1rem;
   width: min(17rem, calc(100vw - 2rem));
@@ -279,6 +279,10 @@ body {
   font: inherit;
 }
 
+.leaflet-tooltip-pane {
+  z-index: 1100;
+}
+
 .leaflet-tile-pane {
   filter: grayscale(1) invert(0.84) brightness(0.66) contrast(1.1);
 }
@@ -449,7 +453,10 @@ body {
     display: grid;
     gap: 0.35rem;
     width: 100%;
+    max-height: min(45vh, 22rem);
     margin-bottom: 0.4rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .status,
@@ -497,7 +504,7 @@ body {
   .map-panel {
     bottom: 0.5rem;
     left: 0.5rem;
-    width: min(17rem, calc(100vw - 1rem));
+    width: min(15rem, calc(100vw - 1rem));
   }
 
   .legend-content {
