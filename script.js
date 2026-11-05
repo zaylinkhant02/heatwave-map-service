@@ -676,7 +676,7 @@ async function loadRegionBoundaries() {
       regionStations.set(layer, nearestCity(regionAnchor(feature, layer)));
       layer.bindTooltip("", {
         className: "region-tooltip",
-        direction: "center",
+        direction: "auto",
         sticky: true,
         opacity: 1,
       });

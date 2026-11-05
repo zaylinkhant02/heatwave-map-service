@@ -263,6 +263,8 @@ body {
 }
 
 .leaflet-tooltip.region-tooltip {
+  max-width: min(30rem, calc(100vw - 2rem));
+  box-sizing: border-box;
   border: 1px solid rgb(233 201 154 / 44%);
   border-radius: 0.45rem;
   background: rgb(17 24 32 / 96%);
@@ -271,6 +273,8 @@ body {
   font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 0.82rem;
   line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .leaflet-tooltip.region-tooltip::before {
