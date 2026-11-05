@@ -259,13 +259,14 @@ function formatCelsius(temperature) {
   return `${temperature.toFixed(1)}°C`;
 }
 
-function myanmarMonthNumber(timestamp = Date.now()) {
-  return Number(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Yangon",
-      month: "numeric",
-    }).format(new Date(timestamp)),
-  );
+function myanmarYearMonth(timestamp = Date.now()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Yangon",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date(timestamp));
+  const valueFor = (type) => parts.find((part) => part.type === type)?.value;
+  return `${valueFor("year")}-${valueFor("month")}`;
 }
 
 function updateDataTime() {
@@ -802,12 +803,17 @@ function updateRegionStyles() {
     const city = regionStations.get(layer);
     const reading = city && cityReadings.get(city.id);
     const heatwave = city && cityHeatwaveData.get(city.id);
-    const normalMonth = viewingHistory
-      ? myanmarMonthNumber(Number(selectedHistoryTimestamp))
-      : myanmarMonthNumber();
+    const selectedMonth = viewingHistory
+      ? myanmarYearMonth(Number(selectedHistoryTimestamp))
+      : myanmarYearMonth();
+    const normalMonth = selectedMonth.slice(-2).replace(/^0/, "");
     const normalTemperature =
       heatwave?.monthlyNormals?.[String(normalMonth)] ??
-      (!viewingHistory ? heatwave?.normalMaxC : undefined);
+      (viewingHistory
+        ? heatwave?.month === selectedMonth
+          ? heatwave.normalMaxC
+          : undefined
+        : heatwave?.normalMaxC);
     const departure =
       reading && Number.isFinite(normalTemperature)
         ? reading.temperature - normalTemperature
