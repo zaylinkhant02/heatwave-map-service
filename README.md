@@ -10,23 +10,34 @@ npx wrangler secret put TOMORROW_API_KEY
 npx wrangler deploy
 ```
 
-The Cloudflare Worker is API-only; it does not serve the website. It stores one
-shared weather snapshot in a Durable Object and refreshes it at most once per
-hour. Ten city requests are sent sequentially, at least 1.1 seconds apart;
-visitors read the same snapshot without consuming more Tomorrow.io requests.
-The first request after deployment or an hourly expiry performs the refresh.
-The map displays observation times from Tomorrow.io's `data.time` for the
-readings it has; it does not substitute the Worker refresh time for a
-measurement time. Failed refreshes retain any previously cached city readings
-and keep showing those readings' original times without surfacing an upstream
-refresh warning when cached data is available for every city. Missing city
-readings continue to show an error.
+The Cloudflare Worker is API-only; it does not serve the website. An hourly
+Cloudflare Cron Trigger collects temperatures for ten cities on the server,
+with requests sent sequentially at least 1.1 seconds apart. Visitors only read
+the latest saved snapshot and the saved history; opening the map does not
+trigger requests to Tomorrow.io. A snapshot is available after the first
+scheduled collection runs. Deployments therefore may take up to an hour to
+show the first readings.
+
+The Worker retains up to 90 days of hourly history. Each historical entry
+contains readings collected successfully during that run, and the map's
+history timeline lets visitors display a saved date and time. The map displays
+observation times from Tomorrow.io's `data.time` for the
+readings it has; the history selector shows when the Worker collected them.
+Failed city requests retain previous readings in the latest snapshot but are
+not copied into a new historical record. The map displays unavailable cities
+as an error.
+
+The API exposes `/api/weather/realtime` for the latest snapshot and
+`/api/weather/history` for the list of recorded times. Add `?at=<timestamp>` to
+that history endpoint to retrieve one saved reading. The hourly Cron Trigger
+is configured in `wrangler.toml`.
 
 The Vercel frontend calls
 `https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime`
-directly. Keep `PROXY_URL` in `script.js` in sync if the Worker URL changes.
-Deploy the Vercel site after frontend changes and deploy the Worker after
-server changes. The Worker allows requests from the production Vercel origin
-and from `localhost:5500` / `127.0.0.1:5500` for local Live Server testing.
+directly. Keep `PROXY_URL` and `HISTORY_URL` in `script.js` in sync if the
+Worker URL changes. Deploy the Vercel site after frontend changes and deploy
+the Worker after server changes. The Worker allows requests from the
+production Vercel origin and from `localhost:5500` / `127.0.0.1:5500` for
+local Live Server testing.
 The browser-side data processor is `workers.js`; `worker.js` is the Cloudflare
 server entry point.

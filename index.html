@@ -16,6 +16,12 @@
       <section class="map-panel" aria-label="Map information">
         <p id="status" class="status" role="status" aria-live="polite" hidden></p>
         <p id="data-time" class="data-time" aria-live="polite" hidden></p>
+        <label class="history-control" for="history-range">
+          <span>History · select a date and time</span>
+          <input id="history-range" type="range" min="0" max="0" value="0" step="1"
+            aria-label="Select a recorded date and time">
+          <output id="history-time" for="history-range">Latest available</output>
+        </label>
         <details class="legend">
           <summary class="legend-toggle">Temperature key</summary>
           <div class="legend-content" aria-label="Regional temperature color ranges">

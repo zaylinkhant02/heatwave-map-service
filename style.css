@@ -41,6 +41,7 @@ body {
 
 .status,
 .data-time,
+.history-control,
 .legend {
   border: 1px solid rgb(185 205 225 / 14%);
   border-radius: 0.75rem;
@@ -56,6 +57,30 @@ body {
   color: #c3ceda;
   font-size: 0.78rem;
   line-height: 1.4;
+}
+
+.history-control {
+  display: grid;
+  gap: 0.35rem;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 0.65rem;
+  padding: 0.65rem 0.8rem;
+  color: #c3ceda;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.history-control input {
+  width: min(100%, 22rem);
+  margin: 0;
+  accent-color: #fb923c;
+}
+
+.history-control output {
+  color: #eef3f8;
+  font-variant-numeric: tabular-nums;
 }
 
 .status {
@@ -243,7 +268,8 @@ body {
   }
 
   .status,
-  .data-time {
+  .data-time,
+  .history-control {
     width: fit-content;
     max-width: min(100%, 22rem);
     margin-bottom: 0.35rem;

@@ -1,15 +1,15 @@
 "use strict";
 
-const API_KEY = ""; // Deliberately blank: configure the Tomorrow.io key on the proxy server.
-// The proxy accepts { location, fields, units } and returns Tomorrow.io realtime JSON.
 const PROXY_URL =
   "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime";
+const HISTORY_URL =
+  "https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/history";
 const BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM0/geoBoundaries-MMR-ADM0.geojson";
 const REGION_BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson";
 const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+const SERVER_POLL_INTERVAL_MS = 15 * 60 * 1000;
 const NEUTRAL_COLOR = "#7b8794";
 
 const cities = [
@@ -28,6 +28,8 @@ const cities = [
 const mapElement = document.getElementById("map");
 const statusElement = document.getElementById("status");
 const dataTimeElement = document.getElementById("data-time");
+const historyRange = document.getElementById("history-range");
+const historyTimeElement = document.getElementById("history-time");
 
 function showStatus(message) {
   statusElement.textContent = message;
@@ -65,6 +67,13 @@ const cityReadings = new Map();
 const regionStations = new WeakMap();
 let regionLayer;
 let regionBoundaryError = "";
+let historyError = "";
+let latestError = "";
+let historyRecords = [];
+let selectedHistoryTimestamp = "";
+let viewingHistory = false;
+let refreshSequence = 0;
+let historyRequestSequence = 0;
 
 let worker;
 try {
@@ -121,10 +130,14 @@ function finishCityRequest() {
 }
 
 function updateRefreshStatus() {
-  const messages = regionBoundaryError ? [regionBoundaryError] : [];
   const unavailableCities = cities.filter((city) => !cityReadings.has(city.id));
+  const messages = [
+    regionBoundaryError,
+    historyError,
+    unavailableCities.length > 0 ? latestError : "",
+  ].filter(Boolean);
 
-  if (unavailableCities.length > 0 && refreshState.errors.length > 0) {
+  if (refreshState && unavailableCities.length > 0 && refreshState.errors.length > 0) {
     const reasons = [
       ...new Set(
         refreshState.errors.map((error) => {
@@ -149,13 +162,19 @@ function updateRefreshStatus() {
   showStatus(messages.join(" · "));
   statusElement.title = [
     ...(regionBoundaryError ? [regionBoundaryError] : []),
-    ...(unavailableCities.length > 0 ? refreshState.errors : []),
+    ...(historyError ? [historyError] : []),
+    ...(unavailableCities.length > 0 && latestError ? [latestError] : []),
+    ...(refreshState && unavailableCities.length > 0 ? refreshState.errors : []),
   ].join("\n");
 }
 
 function showRefreshError(message) {
   const cachedReadingsComplete = cities.every((city) => cityReadings.has(city.id));
-  const statusMessage = [regionBoundaryError, cachedReadingsComplete ? "" : message]
+  const statusMessage = [
+    regionBoundaryError,
+    historyError,
+    cachedReadingsComplete ? "" : message,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -206,7 +225,7 @@ function updateDataTime() {
     const range = oldest === newest ? newest : `${oldest} – ${newest}`;
     const partialNote =
       timestamps.length < readings.length ? " · some timestamps unavailable" : "";
-    dataTimeElement.textContent = `Weather data as of ${range}${partialNote}`;
+    dataTimeElement.textContent = `${viewingHistory ? "Historical temperatures from" : "Weather data as of"} ${range}${partialNote}`;
   }
   dataTimeElement.hidden = false;
 }
@@ -220,19 +239,140 @@ function processCityWeather(city, payload, state) {
   });
 }
 
-async function refreshWeather() {
+function renderWeather(cityPayloads, errors = [], isHistorical = false) {
   const state = {
-    id: Date.now(),
+    id: ++refreshSequence,
     completed: 0,
-    errors: [],
+    errors: [...errors],
   };
   refreshState = state;
-  if (regionBoundaryError) {
-    showStatus(regionBoundaryError);
-  } else {
-    hideStatus();
+  viewingHistory = isHistorical;
+  for (const city of cities) {
+    if (cityPayloads?.[city.id]) {
+      processCityWeather(city, cityPayloads[city.id], state);
+    } else {
+      cityReadings.delete(city.id);
+      state.errors.push(`${city.name}: no reading for this time`);
+      finishCityRequest();
+    }
+  }
+  updateDataTime();
+  updateRegionStyles();
+}
+
+function renderHistoryOptions() {
+  historyRange.max = String(historyRecords.length);
+  if (!selectedHistoryTimestamp) {
+    historyRange.value = String(historyRecords.length);
+    historyTimeElement.textContent = "Latest available";
+    return;
   }
 
+  const selectedIndex = historyRecords.findIndex(
+    (record) => String(record.capturedAt) === selectedHistoryTimestamp,
+  );
+  if (selectedIndex < 0) {
+    selectedHistoryTimestamp = "";
+    historyRange.value = String(historyRecords.length);
+    historyTimeElement.textContent = "Latest available";
+    return;
+  }
+  historyRange.value = String(selectedIndex);
+  historyTimeElement.textContent = formatObservationTime(historyRecords[selectedIndex].capturedAt);
+}
+
+async function loadHistory() {
+  try {
+    const response = await fetch(HISTORY_URL, { cache: "no-store" });
+    const responseText = await response.text();
+    if (!response.ok) {
+      let detail = responseText;
+      try {
+        detail = JSON.parse(responseText).error || responseText;
+      } catch {
+        detail = responseText;
+      }
+      throw new Error(`history service returned HTTP ${response.status}: ${detail}`);
+    }
+
+    const result = JSON.parse(responseText);
+    historyRecords = Array.isArray(result.records) ? result.records : [];
+    historyError = "";
+    const selectionExpired =
+      selectedHistoryTimestamp &&
+      !historyRecords.some((record) => String(record.capturedAt) === selectedHistoryTimestamp);
+    if (selectionExpired) {
+      selectedHistoryTimestamp = "";
+    }
+    renderHistoryOptions();
+    if (selectionExpired) {
+      historyRequestSequence += 1;
+      refreshWeather();
+    }
+  } catch (error) {
+    historyError = error.message;
+  }
+  updateRefreshStatus();
+}
+
+async function showHistoryRecord(timestamp) {
+  const requestId = ++historyRequestSequence;
+  try {
+    const response = await fetch(`${HISTORY_URL}?at=${encodeURIComponent(timestamp)}`, {
+      cache: "no-store",
+    });
+    const responseText = await response.text();
+    if (!response.ok) {
+      let detail = responseText;
+      try {
+        detail = JSON.parse(responseText).error || responseText;
+      } catch {
+        detail = responseText;
+      }
+      throw new Error(`history service returned HTTP ${response.status}: ${detail}`);
+    }
+
+    if (selectedHistoryTimestamp !== timestamp || requestId !== historyRequestSequence) {
+      return;
+    }
+    const record = JSON.parse(responseText);
+    const cityPayloads = {};
+    for (const [cityId, reading] of Object.entries(record.cities || {})) {
+      cityPayloads[cityId] = {
+        data: {
+          time: reading.observedAt,
+          values: { temperature: reading.temperature },
+        },
+      };
+    }
+    historyError = "";
+    renderWeather(cityPayloads, [], true);
+  } catch (error) {
+    if (selectedHistoryTimestamp === timestamp && requestId === historyRequestSequence) {
+      historyError = error.message;
+      updateRefreshStatus();
+    }
+  }
+}
+
+historyRange.addEventListener("input", () => {
+  const selectedIndex = Number(historyRange.value);
+  if (selectedIndex >= historyRecords.length) {
+    selectedHistoryTimestamp = "";
+    historyRequestSequence += 1;
+    historyError = "";
+    historyTimeElement.textContent = "Latest available";
+    refreshWeather();
+    return;
+  }
+
+  const record = historyRecords[selectedIndex];
+  selectedHistoryTimestamp = String(record.capturedAt);
+  historyTimeElement.textContent = formatObservationTime(record.capturedAt);
+  showHistoryRecord(selectedHistoryTimestamp);
+});
+
+async function refreshWeather() {
   try {
     const response = await fetch(PROXY_URL, {
       method: "GET",
@@ -252,35 +392,26 @@ async function refreshWeather() {
 
     const snapshot = JSON.parse(responseText);
     const cityErrors = new Map();
+    const errors = [];
     for (const error of snapshot.errors || []) {
       if (typeof error === "string") {
-        state.errors.push(error);
+        errors.push(error);
       } else if (error?.cityId) {
         cityErrors.set(error.cityId, error.message);
       }
     }
 
     for (const city of cities) {
-      if (snapshot.cities?.[city.id]) {
-        if (cityErrors.has(city.id)) {
-          state.errors.push(`${city.name}: ${cityErrors.get(city.id)}`);
-        }
-        processCityWeather(city, snapshot.cities[city.id], state);
-      } else {
-        cityReadings.delete(city.id);
-        state.errors.push(
-          `${city.name}: ${cityErrors.get(city.id) || "no cached weather data"}`,
-        );
-        finishCityRequest();
+      if (cityErrors.has(city.id)) {
+        errors.push(`${city.name}: ${cityErrors.get(city.id)}`);
       }
     }
-    updateDataTime();
-    updateRegionStyles();
-  } catch (error) {
-    if (refreshState !== state) {
-      return;
+    latestError = "";
+    if (!selectedHistoryTimestamp) {
+      renderWeather(snapshot.cities, errors);
     }
-
+  } catch (error) {
+    latestError = error.message;
     showRefreshError(error.message);
   }
 }
@@ -329,7 +460,13 @@ async function loadBoundary() {
     }
 
     refreshWeather();
-    window.setInterval(refreshWeather, REFRESH_INTERVAL_MS);
+    loadHistory();
+    window.setInterval(() => {
+      loadHistory();
+      if (!selectedHistoryTimestamp) {
+        refreshWeather();
+      }
+    }, SERVER_POLL_INTERVAL_MS);
   } catch (error) {
     showStatus(`Could not load Myanmar boundary: ${error.message}`);
   }

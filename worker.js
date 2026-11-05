@@ -1,6 +1,7 @@
 "use strict";
 
 const WEATHER_ENDPOINT = "/api/weather/realtime";
+const HISTORY_ENDPOINT = "/api/weather/history";
 const WEATHER_SNAPSHOT_NAME = "myanmar-weather";
 const ALLOWED_ORIGINS = new Set([
   "https://myanmar-heatwaves-map.vercel.app",
@@ -18,9 +19,9 @@ export default {
       return jsonResponse({ error: "Origin is not allowed" }, 403);
     }
 
-    if (pathname !== WEATHER_ENDPOINT) {
+    if (pathname !== WEATHER_ENDPOINT && pathname !== HISTORY_ENDPOINT) {
       return withCors(
-        jsonResponse({ error: "Not found", endpoint: WEATHER_ENDPOINT }, 404),
+        jsonResponse({ error: "Not found", endpoints: [WEATHER_ENDPOINT, HISTORY_ENDPOINT] }, 404),
         origin,
       );
     }
@@ -53,8 +54,17 @@ export default {
 
     const cacheId = env.WEATHER_CACHE.idFromName(WEATHER_SNAPSHOT_NAME);
     const cache = env.WEATHER_CACHE.get(cacheId);
-    const response = await cache.fetch("https://weather-cache/snapshot");
+    const resource = pathname === HISTORY_ENDPOINT ? "history" : "snapshot";
+    const response = await cache.fetch(`https://weather-cache/${resource}${url.search}`);
     return withCors(response, origin);
+  },
+
+  async scheduled(_event, env, ctx) {
+    const cacheId = env.WEATHER_CACHE.idFromName(WEATHER_SNAPSHOT_NAME);
+    const cache = env.WEATHER_CACHE.get(cacheId);
+    ctx.waitUntil(
+      cache.fetch("https://weather-cache/refresh", { method: "POST" }),
+    );
   },
 };
 
@@ -66,7 +76,59 @@ export class WeatherCache {
   }
 
   async fetch(request) {
-    if (new URL(request.url).pathname !== "/snapshot") {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/history") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
+      }
+      const selectedTimestamp = new URL(request.url).searchParams.get("at");
+      if (selectedTimestamp !== null) {
+        const timestamp = Number(selectedTimestamp);
+        if (!Number.isSafeInteger(timestamp) || timestamp <= 0) {
+          return jsonResponse({ error: "Invalid history timestamp" }, 400);
+        }
+        const record = await this.ctx.storage.get(`history:${timestamp}`);
+        return record
+          ? jsonResponse(record, 200)
+          : jsonResponse({ error: "Historical reading not found" }, 404);
+      }
+
+      const history = await listHistory(this.ctx.storage);
+      const sortedHistory = [...history.values()].sort(
+        (left, right) => left.capturedAt - right.capturedAt,
+      );
+      return jsonResponse(
+        { records: sortedHistory.map((record) => ({ capturedAt: record.capturedAt })) },
+        200,
+      );
+    }
+
+    if (pathname === "/refresh") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "POST" });
+      }
+
+      const [snapshot, lastAttemptAt] = await Promise.all([
+        this.ctx.storage.get("snapshot"),
+        this.ctx.storage.get("lastAttemptAt"),
+      ]);
+      if (this.refreshPromise) {
+        return jsonResponse(await this.refreshPromise, 200);
+      }
+      if (Date.now() - (lastAttemptAt || 0) < REFRESH_INTERVAL_MS - 60_000) {
+        return snapshot
+          ? jsonResponse(snapshot, 200)
+          : jsonResponse(
+              { error: "Weather snapshot is being prepared; try again shortly" },
+              503,
+              { "Retry-After": "30" },
+            );
+      }
+
+      return jsonResponse(await this.refresh(snapshot), 200);
+    }
+
+    if (pathname !== "/snapshot") {
       return jsonResponse({ error: "Not found" }, 404);
     }
 
@@ -74,28 +136,20 @@ export class WeatherCache {
       return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
     }
 
-    const [snapshot, lastAttemptAt] = await Promise.all([
-      this.ctx.storage.get("snapshot"),
-      this.ctx.storage.get("lastAttemptAt"),
-    ]);
-
-    if (this.refreshPromise) {
-      return jsonResponse(await this.refreshPromise, 200);
-    }
-
-    if (Date.now() - (lastAttemptAt || 0) >= REFRESH_INTERVAL_MS) {
-      const currentSnapshot = await this.refresh(snapshot);
-      return jsonResponse(currentSnapshot, 200);
-    }
+    const snapshot = await this.ctx.storage.get("snapshot");
 
     if (snapshot) {
       return jsonResponse(snapshot, 200);
     }
 
+    if (this.refreshPromise) {
+      return jsonResponse(await this.refreshPromise, 200);
+    }
+
     return jsonResponse(
-      { error: "Weather snapshot is being prepared; try again shortly" },
+      { error: "No weather snapshot is available yet; the next scheduled collection will populate it" },
       503,
-      { "Retry-After": "30" },
+      { "Retry-After": "3600" },
     );
   }
 
@@ -114,6 +168,7 @@ export class WeatherCache {
 
     const cities = previousSnapshot?.cities ? { ...previousSnapshot.cities } : {};
     const errors = [];
+    const freshReadings = {};
 
     if (!this.env.TOMORROW_API_KEY) {
       return this.saveSnapshot({
@@ -147,22 +202,70 @@ export class WeatherCache {
         }
 
         cities[city.id] = payload;
+        freshReadings[city.id] = {
+          temperature,
+          observedAt: payload?.data?.time || null,
+        };
       } catch (error) {
         errors.push({ cityId: city.id, message: error.message });
       }
     }
 
-    return this.saveSnapshot({
+    const snapshot = {
       updatedAt: latestObservationTime(cities),
       attemptedAt: lastAttemptAt,
       cities,
       errors,
-    });
+    };
+    await this.saveSnapshot(snapshot);
+
+    if (Object.keys(freshReadings).length > 0) {
+      const history = await listHistory(this.ctx.storage);
+      const earliestRetainedAt = lastAttemptAt - HISTORY_RETENTION_MS;
+      await this.ctx.storage.put(`history:${lastAttemptAt}`, {
+        capturedAt: lastAttemptAt,
+        cities: freshReadings,
+      });
+
+      const currentHistory = [...history.entries()];
+      const retainedHistory = [
+        ...currentHistory
+          .filter(([, record]) => record.capturedAt >= earliestRetainedAt)
+          .sort((left, right) => left[1].capturedAt - right[1].capturedAt),
+        [`history:${lastAttemptAt}`, { capturedAt: lastAttemptAt }],
+      ];
+      const expiredKeys = currentHistory
+        .filter(([, record]) => record.capturedAt < earliestRetainedAt)
+        .map(([key]) => key);
+      const excessKeys = retainedHistory
+        .slice(0, -MAX_HISTORY_RECORDS)
+        .map(([key]) => key);
+      await this.ctx.storage.delete([...expiredKeys, ...excessKeys]);
+    }
+
+    return snapshot;
   }
 
   async saveSnapshot(snapshot) {
     await this.ctx.storage.put("snapshot", snapshot);
     return snapshot;
+  }
+}
+
+async function listHistory(storage) {
+  const entries = [];
+  let startAfter;
+  while (true) {
+    const options = { prefix: "history:", limit: 1000 };
+    if (startAfter) {
+      options.startAfter = startAfter;
+    }
+    const page = await storage.list(options);
+    entries.push(...page.entries());
+    if (page.size < 1000) {
+      return new Map(entries);
+    }
+    startAfter = entries[entries.length - 1][0];
   }
 }
 
@@ -208,6 +311,8 @@ function latestObservationTime(cities) {
 }
 
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+const HISTORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const MAX_HISTORY_RECORDS = 90 * 24;
 const WEATHER_CITIES = [
   { id: "yangon", lat: 16.8661, lon: 96.1951 },
   { id: "naypyidaw", lat: 19.7633, lon: 96.0785 },
