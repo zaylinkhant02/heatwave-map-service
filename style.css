@@ -62,7 +62,7 @@ body {
 .history-control {
   display: grid;
   gap: 0.35rem;
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
   margin: 0 0 0.65rem;
   padding: 0.65rem 0.8rem;
@@ -73,9 +73,11 @@ body {
 }
 
 .history-control input {
-  width: min(100%, 22rem);
+  width: 100%;
+  min-height: 2rem;
   margin: 0;
   accent-color: #fb923c;
+  cursor: pointer;
 }
 
 .history-control output {

@@ -57,6 +57,13 @@ const map = L.map(mapElement, {
   maxBoundsViscosity: 1,
 }).setView([21, 96], 4);
 
+const mapPanelElement = document.querySelector(".map-panel");
+L.DomEvent.disableClickPropagation(mapPanelElement);
+L.DomEvent.disableScrollPropagation(mapPanelElement);
+mapPanelElement.addEventListener("pointerdown", (event) => {
+  event.stopPropagation();
+});
+
 L.tileLayer(TILE_URL, {
   maxZoom: 20,
   attribution:
