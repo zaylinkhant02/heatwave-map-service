@@ -333,10 +333,7 @@ body {
     display: grid;
     gap: 0.35rem;
     width: 100%;
-    max-height: min(55vh, 30rem);
     margin-bottom: 0.4rem;
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
 
   .status,
@@ -351,15 +348,23 @@ body {
   }
 
   .legend {
+    width: 100%;
     padding: 0.55rem 0.7rem;
   }
 
   .legend-content {
-    gap: 0.4rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.3rem 0.45rem;
   }
 
   .legend-item {
-    font-size: 0.8rem;
+    gap: 0.35rem;
+    font-size: 0.68rem;
+  }
+
+  .swatch {
+    width: 0.85rem;
+    height: 0.65rem;
   }
 
   .leaflet-control-attribution {
@@ -376,7 +381,7 @@ body {
   }
 
   .legend-content {
-    gap: 0.3rem 0.5rem;
+    gap: 0.25rem 0.35rem;
   }
 
   .leaflet-control-attribution {
