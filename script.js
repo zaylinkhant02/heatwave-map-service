@@ -107,6 +107,7 @@ L.tileLayer(TILE_URL, {
 
 const cityReadings = new Map();
 const cityHeatwaveData = new Map();
+const cityHeatwaveErrors = new Map();
 const regionStations = new WeakMap();
 let regionLayer;
 let regionBoundaryError = "";
@@ -312,20 +313,31 @@ async function loadHeatwaveForecast() {
     }
 
     cityHeatwaveData.clear();
+    cityHeatwaveErrors.clear();
     for (const [cityId, data] of Object.entries(result.cities)) {
       if (data) {
         cityHeatwaveData.set(cityId, data);
       }
     }
     const failedCities = Array.isArray(result.errors) ? result.errors : [];
+    for (const failure of failedCities) {
+      if (typeof failure.cityId === "string" && typeof failure.message === "string") {
+        cityHeatwaveErrors.set(failure.cityId, failure.message);
+      }
+    }
     heatwaveError =
       failedCities.length > 0
         ? `Forecast or regional normal unavailable: ${failedCities
-            .map((failure) => cities.find((city) => city.id === failure.cityId)?.name || failure.cityId)
-            .join(", ")}`
+            .map((failure) => {
+              const cityName =
+                cities.find((city) => city.id === failure.cityId)?.name || failure.cityId;
+              return `${cityName} (${failure.message})`;
+            })
+            .join("; ")}`
         : "";
   } catch (error) {
     cityHeatwaveData.clear();
+    cityHeatwaveErrors.clear();
     heatwaveError = error.message;
   }
   updateRegionStyles();
@@ -668,13 +680,18 @@ function nearestCity(center) {
   }, { city: null, distance: Number.POSITIVE_INFINITY }).city;
 }
 
-function heatwaveStatusForForecast(data) {
+function heatwaveStatusForForecast(data, errorMessage) {
   if (
     !Number.isFinite(data?.normalMaxC) ||
     !Array.isArray(data.forecast) ||
     data.forecast.length === 0
   ) {
-    return { key: "unavailable", label: "Forecast or regional normal unavailable" };
+    return {
+      key: "unavailable",
+      label: errorMessage
+        ? `Forecast or regional normal unavailable: ${errorMessage}`
+        : "Forecast or regional normal unavailable",
+    };
   }
 
   let maxDeparture = Number.NEGATIVE_INFINITY;
@@ -743,7 +760,10 @@ function updateRegionStyles() {
     const city = regionStations.get(layer);
     const reading = city && cityReadings.get(city.id);
     const heatwave = city && cityHeatwaveData.get(city.id);
-    const heatwaveStatus = heatwaveStatusForForecast(heatwave);
+    const heatwaveStatus = heatwaveStatusForForecast(
+      heatwave,
+      city && cityHeatwaveErrors.get(city.id),
+    );
     const statusKey = heatwaveStatus.key;
     const normalTemperature = heatwave?.normalMaxC;
     const departure =

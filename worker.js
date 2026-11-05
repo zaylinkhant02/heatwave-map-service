@@ -432,20 +432,29 @@ function currentMyanmarMonth() {
 async function fetchHeatwaveSnapshot(storage) {
   const { year, monthNumber, month } = currentMyanmarMonth();
   const errors = [];
-  const cityEntries = await Promise.all(
-    WEATHER_CITIES.map(async (city) => {
-      try {
-        const [forecast, normal] = await Promise.all([
-          fetchDailyForecast(city),
-          fetchMonthlyNormal(city, year, monthNumber, storage),
-        ]);
-        return [city.id, { forecast, normalMaxC: normal.normalMaxC }];
-      } catch (error) {
-        errors.push({ cityId: city.id, message: error.message });
-        return [city.id, null];
-      }
-    }),
-  );
+  const cityEntries = [];
+  for (let offset = 0; offset < WEATHER_CITIES.length; offset += 3) {
+    const batch = WEATHER_CITIES.slice(offset, offset + 3);
+    cityEntries.push(
+      ...(await Promise.all(
+        batch.map(async (city) => {
+            try {
+              const [forecast, normal] = await Promise.all([
+                fetchDailyForecast(city),
+                fetchMonthlyNormal(city, year, monthNumber, storage),
+              ]);
+              return [city.id, { forecast, normalMaxC: normal.normalMaxC }];
+            } catch (error) {
+              errors.push({ cityId: city.id, message: error.message });
+              return [city.id, null];
+            }
+        }),
+      )),
+    );
+    if (offset + 3 < WEATHER_CITIES.length) {
+      await delay(250);
+    }
+  }
   return {
     month,
     fetchedAt: Date.now(),
@@ -464,22 +473,7 @@ async function fetchDailyForecast(city) {
   url.searchParams.set("forecast_days", "7");
   url.searchParams.set("timezone", "Asia/Yangon");
 
-  const upstream = await fetch(url, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
-  const body = await upstream.text();
-  let payload;
-  try {
-    payload = JSON.parse(body);
-  } catch {
-    throw new Error("Open-Meteo returned invalid forecast data");
-  }
-  if (!upstream.ok) {
-    throw new Error(
-      `Open-Meteo forecast HTTP ${upstream.status}: ${payload?.reason || payload?.error || body.trim()}`,
-    );
-  }
+  const payload = await fetchOpenMeteoJson(url, "forecast");
 
   const daily = payload?.daily;
   if (
@@ -518,21 +512,14 @@ async function fetchMonthlyNormal(city, year, monthNumber, storage) {
   url.searchParams.set("temperature_unit", "celsius");
   url.searchParams.set("timezone", "Asia/Yangon");
 
-  const upstream = await fetch(url, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
-  const body = await upstream.text();
   let payload;
   try {
-    payload = JSON.parse(body);
-  } catch {
-    throw new Error("Open-Meteo returned invalid historical normal data");
-  }
-  if (!upstream.ok) {
-    throw new Error(
-      `Open-Meteo archive HTTP ${upstream.status}: ${payload?.reason || payload?.error || body.trim()}`,
-    );
+    payload = await fetchOpenMeteoJson(url, "archive");
+  } catch (error) {
+    if (Number.isFinite(cached?.normalMaxC)) {
+      return cached;
+    }
+    throw error;
   }
 
   const daily = payload?.daily;
@@ -565,6 +552,45 @@ async function fetchMonthlyNormal(city, year, monthNumber, storage) {
   };
   await storage.put(cacheKey, normal);
   return normal;
+}
+
+async function fetchOpenMeteoJson(url, source) {
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      const body = await response.text();
+      let payload;
+      try {
+        payload = JSON.parse(body);
+      } catch {
+        const error = new Error(
+          `Open-Meteo returned invalid ${source} data (HTTP ${response.status})`,
+        );
+        error.retryable = false;
+        throw error;
+      }
+      if (response.ok) {
+        return payload;
+      }
+
+      const detail = payload?.reason || payload?.error || body.trim();
+      const error = new Error(
+        `Open-Meteo ${source} HTTP ${response.status}${detail ? `: ${detail}` : ""}`,
+      );
+      error.retryable = response.status === 429 || response.status >= 500;
+      throw error;
+    } catch (error) {
+      if (error.retryable === false || attempt === maxAttempts) {
+        throw new Error(`Open-Meteo ${source} request failed: ${error.message}`);
+      }
+      await delay(attempt * 500);
+    }
+  }
+  throw new Error(`Open-Meteo ${source} request failed after ${maxAttempts} attempts`);
 }
 
 function delay(milliseconds) {
