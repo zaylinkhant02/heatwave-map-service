@@ -12,9 +12,9 @@ const REGION_BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson";
 const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const SERVER_POLL_INTERVAL_MS = 15 * 60 * 1000;
-const NEUTRAL_COLOR = "#7b8794";
+const NEUTRAL_COLOR = "#c7cdd4";
 const HEATWAVE_STATUS_COLORS = {
-  normal: "#475569",
+  normal: "#173b4a",
   mild: "#38bdf8",
   elevated: "#facc15",
   warning: "#fb923c",
@@ -807,7 +807,7 @@ function updateRegionStyles() {
 
     layer.setStyle({
       fillColor: HEATWAVE_STATUS_COLORS[statusKey] || NEUTRAL_COLOR,
-      fillOpacity: statusKey === "unavailable" ? 0.12 : 0.48,
+      fillOpacity: 0.48,
     });
     const tooltip = document.createElement("div");
     tooltip.className = "region-tooltip-content";

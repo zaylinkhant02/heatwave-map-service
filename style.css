@@ -256,7 +256,7 @@ body {
 }
 
 .swatch.normal {
-  background: #475569;
+  background: #173b4a;
 }
 
 .swatch.mild {
@@ -272,7 +272,7 @@ body {
 }
 
 .swatch.unavailable {
-  background: #7b8794;
+  background: #c7cdd4;
 }
 
 .leaflet-container {
