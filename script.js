@@ -15,7 +15,8 @@ const SERVER_POLL_INTERVAL_MS = 15 * 60 * 1000;
 const NEUTRAL_COLOR = "#7b8794";
 const HEATWAVE_STATUS_COLORS = {
   normal: "#475569",
-  watch: "#facc15",
+  mild: "#38bdf8",
+  elevated: "#facc15",
   warning: "#fb923c",
 };
 
@@ -712,7 +713,7 @@ function nearestCity(center) {
   }, { city: null, distance: Number.POSITIVE_INFINITY }).city;
 }
 
-function heatwaveStatusForForecast(data, errorMessage) {
+function heatwaveStatusForForecast(data, errorMessage, departure) {
   if (
     !Number.isFinite(data?.normalMaxC) ||
     !Array.isArray(data.forecast) ||
@@ -763,19 +764,19 @@ function heatwaveStatusForForecast(data, errorMessage) {
   if (warningIssued) {
     return {
       key: "warning",
-      label: "Warning — 7°C or more above normal for 3 consecutive forecast days",
+      label: "Warning — forecast 7°C or more above normal for 3 consecutive days",
     };
   }
-  if (maxDeparture >= 5) {
-    return {
-      key: "watch",
-      label:
-        maxDeparture >= 7
-          ? "Watch — 7°C or more above normal for fewer than 3 consecutive days"
-          : "Watch — forecast 5–6°C above normal",
-    };
+  if (!Number.isFinite(departure)) {
+    return { key: "unavailable", label: "Current temperature anomaly unavailable" };
   }
-  return { key: "normal", label: "Normal — below watch level" };
+  if (departure >= 4) {
+    return { key: "elevated", label: "Elevated — 4°C to less than 7°C above normal" };
+  }
+  if (departure >= 2) {
+    return { key: "mild", label: "Mild — 2°C to less than 4°C above normal" };
+  }
+  return { key: "normal", label: "Normal — less than 2°C above normal" };
 }
 
 function updateRegionStyles() {
@@ -792,16 +793,17 @@ function updateRegionStyles() {
     const city = regionStations.get(layer);
     const reading = city && cityReadings.get(city.id);
     const heatwave = city && cityHeatwaveData.get(city.id);
-    const heatwaveStatus = heatwaveStatusForForecast(
-      heatwave,
-      city && cityHeatwaveErrors.get(city.id),
-    );
-    const statusKey = heatwaveStatus.key;
     const normalTemperature = heatwave?.normalMaxC;
     const departure =
       reading && Number.isFinite(normalTemperature)
         ? reading.temperature - normalTemperature
         : null;
+    const heatwaveStatus = heatwaveStatusForForecast(
+      heatwave,
+      city && cityHeatwaveErrors.get(city.id),
+      departure,
+    );
+    const statusKey = heatwaveStatus.key;
 
     layer.setStyle({
       fillColor: HEATWAVE_STATUS_COLORS[statusKey] || NEUTRAL_COLOR,
@@ -815,18 +817,6 @@ function updateRegionStyles() {
     title.textContent = name;
     tooltip.append(title);
 
-    const status = document.createElement("p");
-    status.className = `region-tooltip-status ${statusKey}`;
-    const statusHeading = document.createElement("strong");
-    statusHeading.textContent = `Status: ${heatwaveStatus.label}`;
-    status.append(statusHeading);
-    tooltip.append(status);
-
-    const station = document.createElement("p");
-    station.className = "region-tooltip-station";
-    station.textContent = `Nearest station: ${city?.name || "unavailable"}`;
-    tooltip.append(station);
-
     const currentTemperature = document.createElement("p");
     currentTemperature.className = "region-tooltip-temperature";
     currentTemperature.textContent = `${viewingHistory ? "Recorded temp" : "Current temp"}: ${reading ? formatCelsius(reading.temperature) : "Unavailable"}`;
@@ -834,19 +824,13 @@ function updateRegionStyles() {
 
     const normalRow = document.createElement("p");
     normalRow.className = "region-tooltip-normal";
-    normalRow.textContent = `Regional normal (average max): ${Number.isFinite(normalTemperature) ? formatCelsius(normalTemperature) : "Unavailable"}`;
+    normalRow.textContent = `Normal (average max): ${Number.isFinite(normalTemperature) ? formatCelsius(normalTemperature) : "Unavailable"}`;
     tooltip.append(normalRow);
 
     const departureRow = document.createElement("p");
     departureRow.className = "region-tooltip-departure";
-    departureRow.textContent = `Departure: ${Number.isFinite(departure) ? `${departure >= 0 ? "+" : ""}${formatCelsius(departure)}` : "Unavailable"}`;
+    departureRow.textContent = `Anomaly: ${Number.isFinite(departure) ? `${departure >= 0 ? "+" : ""}${formatCelsius(departure)}` : "Unavailable"}`;
     tooltip.append(departureRow);
-
-    const forecastBasis = document.createElement("p");
-    forecastBasis.className = "region-tooltip-forecast-basis";
-    forecastBasis.textContent =
-      "Status uses 7-day daily maximums; a warning requires at least 7°C above normal for 3 consecutive days.";
-    tooltip.append(forecastBasis);
 
     layer.setTooltipContent(tooltip);
   });

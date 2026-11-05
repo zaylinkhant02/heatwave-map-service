@@ -21,8 +21,9 @@ show the first readings.
 The Worker retains up to 90 days of hourly history. Each historical entry
 contains readings collected successfully during that run, and the map's
 history timeline lets visitors display a saved date and time. The map colors
-regions by forecast heatwave status and shows the current or selected recorded
-temperature, regional normal, and departure in tooltips. It displays
+regions by the latest temperature anomaly, except that a qualifying forecast
+heatwave warning takes precedence. Tooltips show the current or selected
+recorded temperature, regional normal, and anomaly. It displays
 observation times from Tomorrow.io's `data.time`; the history selector shows
 when the Worker collected them. Failed city requests retain previous readings
 in the latest snapshot but are not copied into a new historical record.
@@ -35,9 +36,11 @@ monthly normal. The normal is the average of daily maximum temperatures for
 the current calendar month over the previous five complete years, calculated
 from Open-Meteo Archive data. Forecasts and normals are fetched from
 [Open-Meteo](https://open-meteo.com/); observed temperatures still use
-Tomorrow.io. A Watch is shown when a forecast maximum is at least 5°C above
-normal but the Warning criteria are not met. A Warning requires a forecast
-maximum at least 7°C above normal for three consecutive forecast days.
+Tomorrow.io. Region colors below Orange reflect the latest temperature's
+anomaly from normal: Normal below 2°C, Mild from 2°C to below 4°C, and Elevated
+from 4°C to below 7°C above normal. These are relative comparisons, not
+official heatwave warnings. An Orange Warning requires a forecast maximum at
+least 7°C above normal for three consecutive forecast days.
 
 This is a prototype estimate based on gridded weather data, not an official
 Department of Meteorology and Hydrology (DMH) warning. The site applies the

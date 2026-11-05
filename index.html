@@ -12,7 +12,7 @@
     <script src="script.js" defer></script>
   </head>
   <body>
-    <main id="map" aria-label="Map of forecast heatwave status across Myanmar">
+    <main id="map" aria-label="Map of temperature anomalies and forecast heatwave warnings across Myanmar">
       <section class="map-panel" aria-label="Map information">
         <details id="map-controls" class="map-controls">
           <summary class="map-controls-toggle">Map controls</summary>
@@ -32,11 +32,12 @@
             <details class="legend" open>
               <summary class="legend-toggle">Heatwave Status</summary>
               <div class="legend-content" aria-label="Heatwave status colors">
-                <div class="legend-item"><span class="swatch normal"></span><span>Normal</span></div>
-                <div class="legend-item"><span class="swatch watch"></span><span>Watch · 5°C+ without warning criteria</span></div>
+                <div class="legend-item"><span class="swatch normal"></span><span>Normal · below 2°C above normal</span></div>
+                <div class="legend-item"><span class="swatch mild"></span><span>Mild · 2°C to less than 4°C above normal</span></div>
+                <div class="legend-item"><span class="swatch elevated"></span><span>Elevated · 4°C to less than 7°C above normal</span></div>
                 <div class="legend-item"><span class="swatch warning"></span><span>Warning · 7°C+ for 3 consecutive days</span></div>
                 <div class="legend-item"><span class="swatch unavailable"></span><span>Unavailable</span></div>
-                <p class="legend-note">Prototype estimate using a 7-day forecast and the average daily maximum for this month over the previous five complete years. This follows the DMH operational heatwave definition; heat-index-based Impact-Based Forecasting (IBF) is under development. This is not an official DMH warning.</p>
+                <p class="legend-note">Below Orange, colors are relative measures of the current temperature compared with the historical average, not official heatwave warnings. Orange requires a forecast maximum at least 7°C above normal for 3 consecutive days. Prototype estimate using the average daily maximum for this month over the previous five complete years; heat-index-based Impact-Based Forecasting (IBF) is under development. This is not an official DMH warning.</p>
               </div>
             </details>
           </div>

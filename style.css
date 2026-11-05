@@ -259,7 +259,11 @@ body {
   background: #475569;
 }
 
-.swatch.watch {
+.swatch.mild {
+  background: #38bdf8;
+}
+
+.swatch.elevated {
   background: #facc15;
 }
 
@@ -331,15 +335,14 @@ body {
   box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 45%);
   font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 0.78rem;
-  line-height: 1.45;
-  white-space: normal;
-  padding: 0.4rem 0.5rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  padding: 0.25rem 0.5rem;
 }
 
 .region-tooltip-content p {
-  margin: 0.35rem 0 0;
-  white-space: normal;
-  overflow-wrap: break-word;
+  margin: 0.15rem 0 0;
+  white-space: nowrap;
 }
 
 .region-tooltip-title {
@@ -347,44 +350,14 @@ body {
   font-size: 0.95rem;
 }
 
-.region-tooltip-station {
-  color: #b7c6d5;
-}
-
 .region-tooltip-temperature {
-  margin-top: 0.35rem !important;
+  margin-top: 0.15rem !important;
   font-size: 0.84rem;
   font-weight: 700;
 }
 
 .region-tooltip-departure {
   font-weight: 700;
-}
-
-.region-tooltip-forecast-basis {
-  color: #aebdcb;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.7rem;
-}
-
-.region-tooltip-status {
-  border-bottom: 1px solid rgb(185 205 225 / 18%);
-  margin: 0.2rem 0 0.35rem !important;
-  padding-bottom: 0.3rem;
-  color: #f3d9ae;
-  font-weight: 600;
-}
-
-.region-tooltip-status.normal {
-  color: #c3ceda;
-}
-
-.region-tooltip-status.watch {
-  color: #facc15;
-}
-
-.region-tooltip-status.warning {
-  color: #fb923c;
 }
 
 .leaflet-tooltip.region-tooltip::before {
