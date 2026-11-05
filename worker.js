@@ -400,7 +400,7 @@ const HISTORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_HISTORY_RECORDS = 90 * 24;
 const HISTORICAL_YEARS = 5;
 const HEATWAVE_CACHE_TTL_MS = 60 * 60 * 1000;
-const HEATWAVE_ERROR_CACHE_TTL_MS = 5 * 60 * 1000;
+const HEATWAVE_ERROR_CACHE_TTL_MS = 30 * 60 * 1000;
 const MONTHLY_NORMAL_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const WEATHER_CITIES = [
   { id: "yangon", lat: 16.8661, lon: 96.1951 },
@@ -447,36 +447,31 @@ function currentMyanmarMonth() {
 
 async function fetchHeatwaveSnapshot(storage) {
   const { year, monthNumber, month } = currentMyanmarMonth();
+  const [forecastResult, normalResult] = await Promise.all([
+    fetchDailyForecasts(WEATHER_CITIES),
+    fetchMonthlyNormals(WEATHER_CITIES, year, storage),
+  ]);
   const errors = [];
-  const cityEntries = [];
-  for (let offset = 0; offset < WEATHER_CITIES.length; offset += 3) {
-    const batch = WEATHER_CITIES.slice(offset, offset + 3);
-    cityEntries.push(
-      ...(await Promise.all(
-        batch.map(async (city) => {
-          try {
-            const [forecast, monthlyNormals] = await Promise.all([
-              fetchDailyForecast(city),
-              fetchMonthlyNormals(city, year, storage),
-            ]);
-            const normalMaxC = monthlyNormals[String(monthNumber)];
-            if (!Number.isFinite(normalMaxC)) {
-              throw new Error(
-                "Open-Meteo archive returned no valid temperatures for this month",
-              );
-            }
-            return [city.id, { forecast, normalMaxC, monthlyNormals }];
-          } catch (error) {
-            errors.push({ cityId: city.id, message: error.message });
-            return [city.id, null];
-          }
-        }),
-      )),
-    );
-    if (offset + 3 < WEATHER_CITIES.length) {
-      await delay(250);
+  const cityEntries = WEATHER_CITIES.map((city) => {
+    const forecast = forecastResult.values.get(city.id);
+    const normals = normalResult.values.get(city.id);
+    const error =
+      forecastResult.errors.get(city.id) || normalResult.errors.get(city.id);
+    const normalMaxC = normals?.monthlyNormals[String(monthNumber)];
+    if (error || !forecast || !Number.isFinite(normalMaxC)) {
+      errors.push({
+        cityId: city.id,
+        message:
+          error ||
+          "Open-Meteo archive returned no valid temperatures for this month",
+      });
+      return [city.id, null];
     }
-  }
+    return [
+      city.id,
+      { forecast, normalMaxC, monthlyNormals: normals.monthlyNormals },
+    ];
+  });
   return {
     month,
     fetchedAt: Date.now(),
@@ -486,17 +481,50 @@ async function fetchHeatwaveSnapshot(storage) {
   };
 }
 
-async function fetchDailyForecast(city) {
+async function fetchDailyForecasts(cities) {
   const url = new URL("https://api.open-meteo.com/v1/forecast");
-  url.searchParams.set("latitude", String(city.lat));
-  url.searchParams.set("longitude", String(city.lon));
+  url.searchParams.set("latitude", cities.map((city) => city.lat).join(","));
+  url.searchParams.set("longitude", cities.map((city) => city.lon).join(","));
   url.searchParams.set("daily", "temperature_2m_max");
   url.searchParams.set("temperature_unit", "celsius");
   url.searchParams.set("forecast_days", "7");
   url.searchParams.set("timezone", "Asia/Yangon");
 
-  const payload = await fetchOpenMeteoJson(url, "forecast");
+  let payloads;
+  try {
+    const payload = await fetchOpenMeteoJson(url, "forecast");
+    payloads = locationPayloads(payload, cities.length, "forecast");
+  } catch (error) {
+    return {
+      values: new Map(),
+      errors: new Map(cities.map((city) => [city.id, error.message])),
+    };
+  }
 
+  const values = new Map();
+  const errors = new Map();
+  cities.forEach((city, index) => {
+    try {
+      values.set(city.id, parseDailyForecast(payloads[index]));
+    } catch (error) {
+      errors.set(city.id, error.message);
+    }
+  });
+  return { values, errors };
+}
+
+function locationPayloads(payload, expectedCount, source) {
+  const payloads =
+    expectedCount === 1 && !Array.isArray(payload) ? [payload] : payload;
+  if (!Array.isArray(payloads) || payloads.length !== expectedCount) {
+    throw new Error(
+      `Open-Meteo ${source} did not return data for every requested location`,
+    );
+  }
+  return payloads;
+}
+
+function parseDailyForecast(payload) {
   const daily = payload?.daily;
   if (
     !Array.isArray(daily?.time) ||
@@ -516,42 +544,89 @@ async function fetchDailyForecast(city) {
   return forecast;
 }
 
-async function fetchMonthlyNormals(city, year, storage) {
-  const cacheKey = `heatwave-normals:${city.id}:${year}`;
-  const cached = await storage.get(cacheKey);
-  const cachedNormalsAreComplete =
-    cached?.monthlyNormals &&
-    Array.from({ length: 12 }, (_, index) =>
-      Number.isFinite(cached.monthlyNormals[String(index + 1)]),
-    ).every(Boolean);
-  if (
-    cachedNormalsAreComplete &&
-    Date.now() - cached.fetchedAt < MONTHLY_NORMAL_CACHE_TTL_MS
-  ) {
-    return cached;
+async function fetchMonthlyNormals(cities, year, storage) {
+  const cacheEntries = await Promise.all(
+    cities.map(async (city) => [
+      city,
+      await storage.get(`heatwave-normals:${city.id}:${year}`),
+    ]),
+  );
+  const values = new Map();
+  const errors = new Map();
+  const missingCities = [];
+
+  for (const [city, cached] of cacheEntries) {
+    const hasCompleteNormals =
+      cached?.monthlyNormals &&
+      Array.from({ length: 12 }, (_, index) =>
+        Number.isFinite(cached.monthlyNormals[String(index + 1)]),
+      ).every(Boolean);
+    if (
+      hasCompleteNormals &&
+      Date.now() - cached.fetchedAt < MONTHLY_NORMAL_CACHE_TTL_MS
+    ) {
+      values.set(city.id, cached);
+      continue;
+    }
+    missingCities.push({ city, cached });
+  }
+
+  if (missingCities.length === 0) {
+    return { values, errors };
   }
 
   const startYear = year - HISTORICAL_YEARS;
   const endYear = year - 1;
   const url = new URL("https://archive-api.open-meteo.com/v1/archive");
-  url.searchParams.set("latitude", String(city.lat));
-  url.searchParams.set("longitude", String(city.lon));
+  url.searchParams.set(
+    "latitude",
+    missingCities.map(({ city }) => city.lat).join(","),
+  );
+  url.searchParams.set(
+    "longitude",
+    missingCities.map(({ city }) => city.lon).join(","),
+  );
   url.searchParams.set("start_date", `${startYear}-01-01`);
   url.searchParams.set("end_date", `${endYear}-12-31`);
   url.searchParams.set("daily", "temperature_2m_max");
   url.searchParams.set("temperature_unit", "celsius");
   url.searchParams.set("timezone", "Asia/Yangon");
 
-  let payload;
+  let payloads;
   try {
-    payload = await fetchOpenMeteoJson(url, "archive");
+    const payload = await fetchOpenMeteoJson(url, "archive");
+    payloads = locationPayloads(payload, missingCities.length, "archive");
   } catch (error) {
-    if (cachedNormalsAreComplete) {
-      return cached;
+    for (const { city, cached } of missingCities) {
+      if (cached?.monthlyNormals) {
+        values.set(city.id, cached);
+      } else {
+        errors.set(city.id, error.message);
+      }
     }
-    throw error;
+    return { values, errors };
   }
 
+  await Promise.all(
+    missingCities.map(async ({ city, cached }, index) => {
+      try {
+        const normals = parseMonthlyNormals(payloads[index]);
+        const result = { monthlyNormals: normals, fetchedAt: Date.now() };
+        await storage.put(`heatwave-normals:${city.id}:${year}`, result);
+        values.set(city.id, result);
+      } catch (error) {
+        if (cached?.monthlyNormals) {
+          values.set(city.id, cached);
+        } else {
+          errors.set(city.id, error.message);
+        }
+      }
+    }),
+  );
+  return { values, errors };
+}
+
+function parseMonthlyNormals(payload) {
   const daily = payload?.daily;
   if (
     !Array.isArray(daily?.time) ||
@@ -592,13 +667,7 @@ async function fetchMonthlyNormals(city, year, storage) {
   ) {
     throw new Error("Open-Meteo archive returned incomplete monthly temperatures");
   }
-
-  const normals = {
-    monthlyNormals,
-    fetchedAt: Date.now(),
-  };
-  await storage.put(cacheKey, normals);
-  return normals;
+  return monthlyNormals;
 }
 
 async function fetchOpenMeteoJson(url, source) {

@@ -11,7 +11,7 @@ const BOUNDARY_URL =
 const REGION_BOUNDARY_URL =
   "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/9469f09/releaseData/gbOpen/MMR/ADM1/geoBoundaries-MMR-ADM1.geojson";
 const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-const SERVER_POLL_INTERVAL_MS = 15 * 60 * 1000;
+const SERVER_POLL_INTERVAL_MS = 60 * 60 * 1000;
 const NEUTRAL_COLOR = "#c7cdd4";
 const HEATWAVE_STATUS_COLORS = {
   normal: "#173b4a",
@@ -628,16 +628,28 @@ async function loadBoundary() {
       regionLayer.bringToFront();
     }
 
-    refreshWeather();
-    loadHistory();
-    loadHeatwaveForecast();
-    window.setInterval(() => {
+    let lastServerRefreshAt = 0;
+    const refreshServerData = () => {
+      if (
+        document.visibilityState !== "visible" ||
+        Date.now() - lastServerRefreshAt < SERVER_POLL_INTERVAL_MS
+      ) {
+        return;
+      }
+      lastServerRefreshAt = Date.now();
       loadHistory();
       loadHeatwaveForecast();
       if (!selectedHistoryTimestamp) {
         refreshWeather();
       }
-    }, SERVER_POLL_INTERVAL_MS);
+    };
+    refreshServerData();
+    window.setInterval(refreshServerData, SERVER_POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        refreshServerData();
+      }
+    });
   } catch (error) {
     showStatus(`Could not load Myanmar boundary: ${error.message}`);
   }

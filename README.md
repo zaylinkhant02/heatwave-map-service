@@ -16,7 +16,8 @@ with requests sent sequentially at least 1.1 seconds apart. Visitors only read
 the latest saved snapshot and the saved history; opening the map does not
 trigger requests to Tomorrow.io. A snapshot is available after the first
 scheduled collection runs. Deployments therefore may take up to an hour to
-show the first readings.
+show the first readings. The map refreshes saved weather, history, and forecast
+data hourly while visible and suspends periodic polling in background tabs.
 
 The Worker retains up to 90 days of hourly history. Each historical entry
 contains readings collected successfully during that run, and the map's
