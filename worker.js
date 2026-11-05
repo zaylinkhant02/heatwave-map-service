@@ -117,7 +117,7 @@ export class WeatherCache {
 
     if (!this.env.TOMORROW_API_KEY) {
       return this.saveSnapshot({
-        updatedAt: previousSnapshot?.updatedAt || null,
+        updatedAt: latestObservationTime(cities),
         attemptedAt: lastAttemptAt,
         cities,
         errors: ["Weather service is not configured on the Cloudflare Worker."],
@@ -135,7 +135,9 @@ export class WeatherCache {
         const body = await upstream.text();
 
         if (!upstream.ok) {
-          throw new Error(`Tomorrow.io HTTP ${upstream.status}`);
+          throw new Error(
+            describeUpstreamError(upstream.status, body, this.env.TOMORROW_API_KEY),
+          );
         }
 
         const payload = JSON.parse(body);
@@ -151,7 +153,7 @@ export class WeatherCache {
     }
 
     return this.saveSnapshot({
-      updatedAt: Date.now(),
+      updatedAt: latestObservationTime(cities),
       attemptedAt: lastAttemptAt,
       cities,
       errors,
@@ -162,6 +164,47 @@ export class WeatherCache {
     await this.ctx.storage.put("snapshot", snapshot);
     return snapshot;
   }
+}
+
+function describeUpstreamError(status, body, apiKey) {
+  let detail = "";
+  try {
+    const payload = JSON.parse(body);
+    const error = payload?.error;
+    detail =
+      (typeof error === "string" && error) ||
+      error?.message ||
+      payload?.message ||
+      payload?.detail ||
+      "";
+    const code = error?.code || payload?.code;
+    if (code && detail) {
+      detail = `${code}: ${detail}`;
+    } else if (code) {
+      detail = String(code);
+    }
+  } catch {
+    detail = body.trim();
+  }
+
+  if (apiKey) {
+    detail = detail.replaceAll(apiKey, "[redacted]");
+  }
+  detail = detail.replace(/([?&]apikey=)[^&\s]+/gi, "$1[redacted]").slice(0, 240);
+
+  if (status === 403) {
+    const advice =
+      "Check the Worker TOMORROW_API_KEY and Tomorrow.io account/API access.";
+    return `Tomorrow.io HTTP 403${detail ? `: ${detail}` : ""}. ${advice}`;
+  }
+  return `Tomorrow.io HTTP ${status}${detail ? `: ${detail}` : ""}`;
+}
+
+function latestObservationTime(cities) {
+  return Object.values(cities).reduce((latest, payload) => {
+    const observedAt = Date.parse(payload?.data?.time || "");
+    return Number.isFinite(observedAt) ? Math.max(latest, observedAt) : latest;
+  }, 0) || null;
 }
 
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000;

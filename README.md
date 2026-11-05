@@ -15,6 +15,10 @@ shared weather snapshot in a Durable Object and refreshes it at most once per
 hour. Ten city requests are sent sequentially, at least 1.1 seconds apart;
 visitors read the same snapshot without consuming more Tomorrow.io requests.
 The first request after deployment or an hourly expiry performs the refresh.
+The map displays observation times from Tomorrow.io's `data.time` for the
+readings it has; it does not substitute the Worker refresh time for a
+measurement time. Failed refreshes retain any previously cached city readings
+and report the upstream error while showing those readings' original times.
 
 The Vercel frontend calls
 `https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime`

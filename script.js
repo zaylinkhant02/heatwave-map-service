@@ -27,6 +27,7 @@ const cities = [
 
 const mapElement = document.getElementById("map");
 const statusElement = document.getElementById("status");
+const dataTimeElement = document.getElementById("data-time");
 
 function showStatus(message) {
   statusElement.textContent = message;
@@ -91,11 +92,13 @@ worker.addEventListener("message", (event) => {
       temperature: message.temperature,
       color: message.color,
       alertLevel: message.alertLevel,
+      observedAt: parseObservationTime(message.observedAt),
     });
   } else {
     cityReadings.delete(city.id);
     refreshState.errors.push(`${city.name}: ${message.error}`);
   }
+  updateDataTime();
   updateRegionStyles();
   finishCityRequest();
 });
@@ -129,10 +132,75 @@ function updateRefreshStatus() {
     messages.push(regionBoundaryError);
   }
   if (refreshState.errors.length > 0) {
-    messages.push(`Weather update errors: ${refreshState.errors.length}`);
+    const failedCities = cities.filter((city) =>
+      refreshState.errors.some((error) => error.startsWith(`${city.name}: `)),
+    );
+    const cachedCityCount = cities.filter((city) => cityReadings.has(city.id)).length;
+    const reasons = [
+      ...new Set(
+        refreshState.errors.map((error) => {
+          const separator = error.indexOf(": ");
+          return separator >= 0 ? error.slice(separator + 2) : error;
+        }),
+      ),
+    ];
+    const reasonSummary = reasons.slice(0, 2).join("; ");
+    const moreReasons = reasons.length > 2 ? "; more details in status tooltip" : "";
+    if (failedCities.length > 0) {
+      messages.push(
+        `Weather refresh failed for ${failedCities.length} ${failedCities.length === 1 ? "city" : "cities"} (${reasonSummary}${moreReasons}); showing ${cachedCityCount} cached readings where available`,
+      );
+    } else {
+      messages.push(`Weather service issue: ${reasonSummary}${moreReasons}`);
+    }
   }
   showStatus(messages.join(" · "));
   statusElement.title = errors.join("\n");
+}
+
+function parseObservationTime(value) {
+  if (typeof value !== "string" || value.trim() === "") {
+    return null;
+  }
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function formatObservationTime(timestamp) {
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(timestamp);
+}
+
+function updateDataTime() {
+  const readings = [...cityReadings.values()];
+  const timestamps = readings
+    .map((reading) => reading.observedAt)
+    .filter(Number.isFinite)
+    .sort((left, right) => left - right);
+
+  if (readings.length === 0) {
+    dataTimeElement.hidden = true;
+    dataTimeElement.textContent = "";
+    return;
+  }
+
+  if (timestamps.length === 0) {
+    dataTimeElement.textContent = "Weather observation time unavailable";
+  } else {
+    const oldest = formatObservationTime(timestamps[0]);
+    const newest = formatObservationTime(timestamps[timestamps.length - 1]);
+    const range = oldest === newest ? newest : `${oldest} – ${newest}`;
+    const partialNote =
+      timestamps.length < readings.length ? " · some timestamps unavailable" : "";
+    dataTimeElement.textContent = `Weather data as of ${range}${partialNote}`;
+  }
+  dataTimeElement.hidden = false;
 }
 
 function processCityWeather(city, payload, state) {
@@ -175,9 +243,14 @@ async function refreshWeather() {
     }
 
     const snapshot = JSON.parse(responseText);
-    const cityErrors = new Map(
-      (snapshot.errors || []).map((error) => [error.cityId, error.message]),
-    );
+    const cityErrors = new Map();
+    for (const error of snapshot.errors || []) {
+      if (typeof error === "string") {
+        state.errors.push(error);
+      } else if (error?.cityId) {
+        cityErrors.set(error.cityId, error.message);
+      }
+    }
 
     for (const city of cities) {
       if (snapshot.cities?.[city.id]) {
@@ -193,6 +266,7 @@ async function refreshWeather() {
         finishCityRequest();
       }
     }
+    updateDataTime();
     updateRegionStyles();
   } catch (error) {
     if (refreshState !== state) {
@@ -356,7 +430,7 @@ function updateRegionStyles() {
     });
     layer.setTooltipContent(
       reading
-        ? `${name}: ${reading.temperature.toFixed(1)}°C · ${reading.alertLevel} alert · nearest station ${city.name}`
+        ? `${name}: ${reading.temperature.toFixed(1)}°C · ${reading.alertLevel} alert · nearest station ${city.name} · ${reading.observedAt === null ? "observation time unavailable" : formatObservationTime(reading.observedAt)}`
         : `${name}: awaiting data · nearest station ${city?.name || "unavailable"}`,
     );
   });

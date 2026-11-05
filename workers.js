@@ -30,6 +30,7 @@ self.addEventListener("message", (event) => {
       temperature,
       color: colorForTemperature(temperature),
       alertLevel: alertLevelForTemperature(temperature),
+      observedAt: payload?.data?.time || null,
     });
   } catch (error) {
     self.postMessage({

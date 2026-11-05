@@ -40,6 +40,7 @@ body {
 }
 
 .status,
+.data-time,
 .legend {
   border: 1px solid rgb(185 205 225 / 14%);
   border-radius: 0.75rem;
@@ -48,12 +49,23 @@ body {
   backdrop-filter: blur(0.5rem);
 }
 
-.status {
+.status,
+.data-time {
   margin: 0 0 0.65rem;
   padding: 0.65rem 0.8rem;
   color: #c3ceda;
   font-size: 0.78rem;
   line-height: 1.4;
+}
+
+.status {
+  pointer-events: auto;
+}
+
+.data-time {
+  width: fit-content;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 [hidden] {
@@ -230,16 +242,13 @@ body {
     width: auto;
   }
 
-  .status {
+  .status,
+  .data-time {
     width: fit-content;
     max-width: min(100%, 22rem);
-    max-height: 2.4rem;
     margin-bottom: 0.35rem;
     padding: 0.4rem 0.6rem;
-    overflow: hidden;
     font-size: 0.7rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     pointer-events: auto;
   }
 
