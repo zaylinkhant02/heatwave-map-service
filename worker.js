@@ -106,7 +106,7 @@ export class WeatherCache {
       }
 
       const { month } = currentMyanmarMonth();
-      const cacheKey = "heatwave:snapshot:v2";
+      const cacheKey = "heatwave:snapshot:v3";
       const cached = await this.ctx.storage.get(cacheKey);
       const cacheTtl =
         cached?.errors?.length > 0
