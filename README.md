@@ -20,6 +20,7 @@ The Vercel frontend calls
 `https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime`
 directly. Keep `PROXY_URL` in `script.js` in sync if the Worker URL changes.
 Deploy the Vercel site after frontend changes and deploy the Worker after
-server changes. The Worker allows requests from the production Vercel origin.
+server changes. The Worker allows requests from the production Vercel origin
+and from `localhost:5500` / `127.0.0.1:5500` for local Live Server testing.
 The browser-side data processor is `workers.js`; `worker.js` is the Cloudflare
 server entry point.

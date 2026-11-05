@@ -60,29 +60,10 @@ L.tileLayer(TILE_URL, {
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 
-const markers = new Map();
 const cityReadings = new Map();
 const regionStations = new WeakMap();
 let regionLayer;
 let regionBoundaryError = "";
-
-for (const city of cities) {
-  const marker = L.circleMarker([city.lat, city.lon], {
-    radius: 5,
-    color: "#dce5ed",
-    weight: 1.5,
-    fillColor: "#f5f8fb",
-    fillOpacity: 0.9,
-    interactive: false,
-    className: "city-marker",
-  }).addTo(map);
-  marker.bindTooltip(`${city.name}: waiting for data`, {
-    className: "city-tooltip",
-    direction: "top",
-    offset: [0, -7],
-  });
-  markers.set(city.id, marker);
-}
 
 let worker;
 try {
@@ -100,22 +81,18 @@ worker.addEventListener("message", (event) => {
     return;
   }
 
-  const marker = markers.get(message.cityId);
   const city = cities.find((item) => item.id === message.cityId);
-  if (!marker || !city) {
+  if (!city) {
     return;
   }
 
   if (message.type === "result") {
-    const temperatureText = `${message.temperature.toFixed(1)}°C`;
-    marker.setTooltipContent(`${city.name}: ${temperatureText}`);
     cityReadings.set(city.id, {
       temperature: message.temperature,
       color: message.color,
       alertLevel: message.alertLevel,
     });
   } else {
-    marker.setTooltipContent(`${city.name}: data unavailable`);
     cityReadings.delete(city.id);
     refreshState.errors.push(`${city.name}: ${message.error}`);
   }
@@ -209,7 +186,6 @@ async function refreshWeather() {
         }
         processCityWeather(city, snapshot.cities[city.id], state);
       } else {
-        markers.get(city.id).setTooltipContent(`${city.name}: data unavailable`);
         cityReadings.delete(city.id);
         state.errors.push(
           `${city.name}: ${cityErrors.get(city.id) || "no cached weather data"}`,
@@ -273,9 +249,6 @@ async function loadBoundary() {
     if (regionLayer) {
       regionLayer.bringToFront();
     }
-    for (const marker of markers.values()) {
-      marker.bringToFront();
-    }
 
     refreshWeather();
     window.setInterval(refreshWeather, REFRESH_INTERVAL_MS);
@@ -301,9 +274,7 @@ async function loadRegionBoundaries() {
     },
     className: "region-polygon",
     onEachFeature(feature, layer) {
-      const bounds = layer.getBounds();
-      const center = bounds.getCenter();
-      regionStations.set(layer, nearestCity(center));
+      regionStations.set(layer, nearestCity(regionAnchor(feature, layer)));
       layer.bindTooltip("", {
         className: "region-tooltip",
         direction: "center",
@@ -320,14 +291,11 @@ async function loadRegionBoundaries() {
   }
   const regionLabelLayer = L.layerGroup().addTo(map);
   regionLayer.eachLayer((layer) => {
-    const name =
-      layer.feature.properties?.shapeName ||
-      layer.feature.properties?.NAME_1 ||
-      "Myanmar region";
+    const name = regionName(layer.feature);
     const label = document.createElement("span");
     label.className = "region-label-text";
     label.textContent = name;
-    L.marker(layer.getBounds().getCenter(), {
+    L.marker(regionAnchor(layer.feature, layer), {
       icon: L.divIcon({
         className: "region-label-icon",
         html: label,
@@ -340,6 +308,22 @@ async function loadRegionBoundaries() {
     }).addTo(regionLabelLayer);
   });
   updateRegionStyles();
+}
+
+function regionName(feature) {
+  return (
+    feature.properties?.shapeName ||
+    feature.properties?.NAME_1 ||
+    "Myanmar region"
+  );
+}
+
+function regionAnchor(feature, layer) {
+  if (regionName(feature) === "Yangon") {
+    const yangon = cities.find((city) => city.id === "yangon");
+    return L.latLng(yangon.lat, yangon.lon);
+  }
+  return layer.getBounds().getCenter();
 }
 
 function nearestCity(center) {

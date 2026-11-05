@@ -4,6 +4,8 @@ const WEATHER_ENDPOINT = "/api/weather/realtime";
 const WEATHER_SNAPSHOT_NAME = "myanmar-weather";
 const ALLOWED_ORIGINS = new Set([
   "https://myanmar-heatwaves-map.vercel.app",
+  "http://localhost:5500",
+  "http://127.0.0.1:5500",
 ]);
 
 export default {

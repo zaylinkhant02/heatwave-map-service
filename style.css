@@ -178,11 +178,6 @@ body {
   color: #9dc8ff !important;
 }
 
-.city-marker {
-  border: 1.5px solid #dce5ed;
-  border-radius: 50%;
-}
-
 .region-polygon {
   transition: fill 180ms ease, fill-opacity 180ms ease;
 }
@@ -212,14 +207,6 @@ body {
   white-space: nowrap;
 }
 
-.leaflet-tooltip.city-tooltip {
-  border: 1px solid rgb(185 205 225 / 24%);
-  border-radius: 0.45rem;
-  background: #111820;
-  color: #eef3f8;
-  box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 35%);
-}
-
 .leaflet-tooltip.region-tooltip {
   border: 1px solid rgb(233 201 154 / 44%);
   border-radius: 0.45rem;
@@ -233,10 +220,6 @@ body {
 
 .leaflet-tooltip.region-tooltip::before {
   display: none;
-}
-
-.leaflet-tooltip.city-tooltip::before {
-  border-right-color: #111820;
 }
 
 @container (max-width: 900px) {
