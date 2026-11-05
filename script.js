@@ -483,7 +483,6 @@ async function loadHistory() {
     renderHistoryOptions();
     if (selectionExpired) {
       historyRequestSequence += 1;
-      void loadClimatologies();
       refreshWeather();
     }
   } catch (error) {
@@ -813,4 +812,5 @@ function addOutsideMask(boundary) {
   }).addTo(map);
 }
 
+void loadClimatologies();
 void loadBoundary();
