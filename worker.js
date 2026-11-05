@@ -146,20 +146,26 @@ export class WeatherCache {
       }
       const selectedTimestamp = new URL(request.url).searchParams.get("at");
       if (selectedTimestamp !== null) {
-        const timestamp = Number(selectedTimestamp);
+        const timestamp = normalizeHistoryTimestamp(selectedTimestamp);
         if (!Number.isSafeInteger(timestamp) || timestamp <= 0) {
           return jsonResponse({ error: "Invalid history timestamp" }, 400);
         }
         const record = await this.ctx.storage.get(`history:${timestamp}`);
         return record
-          ? jsonResponse(record, 200)
+          ? jsonResponse({ ...record, capturedAt: timestamp }, 200)
           : jsonResponse({ error: "Historical reading not found" }, 404);
       }
 
       const history = await listHistory(this.ctx.storage);
-      const sortedHistory = [...history.values()].sort(
-        (left, right) => left.capturedAt - right.capturedAt,
-      );
+      const sortedHistory = [...history.entries()]
+        .flatMap(([key, record]) => {
+          const keyTimestamp = Number(key.slice("history:".length));
+          const capturedAt = normalizeHistoryTimestamp(record?.capturedAt) ?? keyTimestamp;
+          return Number.isSafeInteger(capturedAt) && capturedAt > 0
+            ? [{ ...record, capturedAt }]
+            : [];
+        })
+        .sort((left, right) => left.capturedAt - right.capturedAt);
       return jsonResponse(
         { records: sortedHistory.map((record) => ({ capturedAt: record.capturedAt })) },
         200,
@@ -377,6 +383,16 @@ function latestObservationTime(cities) {
     const observedAt = Date.parse(payload?.data?.time || "");
     return Number.isFinite(observedAt) ? Math.max(latest, observedAt) : latest;
   }, 0) || null;
+}
+
+function normalizeHistoryTimestamp(value) {
+  const timestamp =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d+$/.test(value.trim())
+        ? Number(value)
+        : NaN;
+  return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null;
 }
 
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000;

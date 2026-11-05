@@ -406,9 +406,23 @@ async function loadHistory() {
     }
 
     const result = JSON.parse(responseText);
-    historyRecords = Array.isArray(result.records) ? result.records : [];
+    if (!Array.isArray(result.records)) {
+      throw new Error("history service returned an invalid records list");
+    }
+    let invalidRecordCount = 0;
+    historyRecords = result.records.flatMap((record) => {
+      const capturedAt = normalizeHistoryTimestamp(record?.capturedAt);
+      if (capturedAt === null) {
+        invalidRecordCount += 1;
+        return [];
+      }
+      return [{ ...record, capturedAt }];
+    });
     historyRecords.sort((left, right) => left.capturedAt - right.capturedAt);
-    historyError = "";
+    historyError =
+      invalidRecordCount > 0
+        ? `History service returned ${invalidRecordCount} invalid ${invalidRecordCount === 1 ? "timestamp" : "timestamps"}; those records were skipped`
+        : "";
     const previousSelection = selectedHistoryTimestamp;
     const selectionExpired =
       selectedHistoryTimestamp &&
@@ -435,11 +449,18 @@ async function loadHistory() {
 }
 
 async function showHistoryRecord(timestamp) {
+  const normalizedTimestamp = normalizeHistoryTimestamp(timestamp);
+  if (normalizedTimestamp === null) {
+    historyError = "Cannot load history: selected record has no valid timestamp";
+    updateRefreshStatus();
+    return;
+  }
+  timestamp = String(normalizedTimestamp);
   const requestId = ++historyRequestSequence;
   try {
-    const response = await fetch(`${HISTORY_URL}?at=${encodeURIComponent(timestamp)}`, {
-      cache: "no-store",
-    });
+    const url = new URL(HISTORY_URL);
+    url.searchParams.set("at", String(normalizedTimestamp));
+    const response = await fetch(url, { cache: "no-store" });
     const responseText = await response.text();
     if (!response.ok) {
       let detail = responseText;
@@ -475,8 +496,8 @@ async function showHistoryRecord(timestamp) {
 }
 
 historyRange.addEventListener("input", () => {
-  const requestedTimestamp = Number(historyRange.value);
-  if (historyRecords.length === 0 || !Number.isFinite(requestedTimestamp)) {
+  const requestedTimestamp = normalizeHistoryTimestamp(historyRange.value);
+  if (historyRecords.length === 0 || requestedTimestamp === null) {
     return;
   }
 
@@ -497,6 +518,17 @@ historyRange.addEventListener("input", () => {
   historyError = "";
   showHistoryRecord(selectedHistoryTimestamp);
 });
+
+function normalizeHistoryTimestamp(value) {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value !== "string" || !/^\d+$/.test(value.trim())) {
+    return null;
+  }
+  const timestamp = Number(value);
+  return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null;
+}
 
 async function refreshWeather() {
   try {
