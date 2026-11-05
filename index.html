@@ -12,7 +12,7 @@
     <script src="script.js" defer></script>
   </head>
   <body>
-    <main id="map" aria-label="Map of temperatures across Myanmar">
+    <main id="map" aria-label="Map of heat index across Myanmar">
       <section class="map-panel" aria-label="Map information">
         <details id="map-controls" class="map-controls">
           <summary class="map-controls-toggle">Map controls</summary>
@@ -26,17 +26,15 @@
               <output id="history-time" for="history-range">Latest available</output>
             </label>
             <details class="legend" open>
-              <summary class="legend-toggle">Temperature key</summary>
-              <div class="legend-content" aria-label="Regional temperature color ranges">
-                <div class="legend-item"><span class="swatch cool"></span><span>Below 25°C</span></div>
-                <div class="legend-item"><span class="swatch cyan"></span><span>25 to &lt;29°C</span></div>
-                <div class="legend-item"><span class="swatch teal"></span><span>29 to &lt;32°C</span></div>
-                <div class="legend-item"><span class="swatch lime"></span><span>32 to &lt;35°C</span></div>
-                <div class="legend-item"><span class="swatch yellow"></span><span>35 to &lt;37°C</span></div>
-                <div class="legend-item"><span class="swatch orange"></span><span>37 to &lt;39°C</span></div>
-                <div class="legend-item"><span class="swatch rose"></span><span>39 to &lt;41°C</span></div>
-                <div class="legend-item"><span class="swatch hot"></span><span>41°C and above</span></div>
+              <summary class="legend-toggle">Heat index</summary>
+              <div class="legend-content" aria-label="Regional heat index color ranges">
+                <div class="legend-item"><span class="swatch cool"></span><span>Below 26.7°C</span></div>
+                <div class="legend-item"><span class="swatch yellow"></span><span>26.7 to &lt;32.2°C</span></div>
+                <div class="legend-item"><span class="swatch orange"></span><span>32.2 to &lt;39.4°C</span></div>
+                <div class="legend-item"><span class="swatch rose"></span><span>39.4 to &lt;51.7°C</span></div>
+                <div class="legend-item"><span class="swatch hot"></span><span>51.7°C and above</span></div>
                 <div class="legend-item"><span class="swatch unavailable"></span><span>Unavailable</span></div>
+                <p class="legend-note">Region tooltips show each city's local 90th-percentile threshold.</p>
               </div>
             </details>
           </div>

@@ -2,11 +2,14 @@
 
 const WEATHER_ENDPOINT = "/api/weather/realtime";
 const HISTORY_ENDPOINT = "/api/weather/history";
+const HISTORICAL_ENDPOINT = "/api/weather/historical";
 const WEATHER_SNAPSHOT_NAME = "myanmar-weather";
 const ALLOWED_ORIGINS = new Set([
   "https://myanmar-heatwaves-map.vercel.app",
   "http://localhost:5500",
   "http://127.0.0.1:5500",
+  "http://localhost:8765",
+  "http://127.0.0.1:8765",
 ]);
 
 export default {
@@ -19,9 +22,19 @@ export default {
       return jsonResponse({ error: "Origin is not allowed" }, 403);
     }
 
-    if (pathname !== WEATHER_ENDPOINT && pathname !== HISTORY_ENDPOINT) {
+    if (
+      pathname !== WEATHER_ENDPOINT &&
+      pathname !== HISTORY_ENDPOINT &&
+      pathname !== HISTORICAL_ENDPOINT
+    ) {
       return withCors(
-        jsonResponse({ error: "Not found", endpoints: [WEATHER_ENDPOINT, HISTORY_ENDPOINT] }, 404),
+        jsonResponse(
+          {
+            error: "Not found",
+            endpoints: [WEATHER_ENDPOINT, HISTORY_ENDPOINT, HISTORICAL_ENDPOINT],
+          },
+          404,
+        ),
         origin,
       );
     }
@@ -54,7 +67,12 @@ export default {
 
     const cacheId = env.WEATHER_CACHE.idFromName(WEATHER_SNAPSHOT_NAME);
     const cache = env.WEATHER_CACHE.get(cacheId);
-    const resource = pathname === HISTORY_ENDPOINT ? "history" : "snapshot";
+    const resource =
+      pathname === HISTORY_ENDPOINT
+        ? "history"
+        : pathname === HISTORICAL_ENDPOINT
+          ? "historical"
+          : "snapshot";
     const response = await cache.fetch(`https://weather-cache/${resource}${url.search}`);
     return withCors(response, origin);
   },
@@ -73,10 +91,74 @@ export class WeatherCache {
     this.ctx = ctx;
     this.env = env;
     this.refreshPromise = null;
+    this.historicalPromises = new Map();
   }
 
   async fetch(request) {
     const pathname = new URL(request.url).pathname;
+    if (pathname === "/historical") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
+      }
+
+      const url = new URL(request.url);
+      const city = WEATHER_CITIES.find(
+        (item) => item.id === url.searchParams.get("cityId"),
+      );
+      const startTime = url.searchParams.get("startTime");
+      const endTime = url.searchParams.get("endTime");
+      const currentYear = new Date().getUTCFullYear();
+      const expectedStartTime = new Date(
+        Date.UTC(currentYear - HISTORICAL_YEARS, 0, 1),
+      ).toISOString();
+      const expectedEndTime = new Date(Date.UTC(currentYear, 0, 1)).toISOString();
+      if (
+        !city ||
+        startTime !== expectedStartTime ||
+        endTime !== expectedEndTime
+      ) {
+        return jsonResponse({ error: "Invalid city or historical date range" }, 400);
+      }
+      if (!this.env.TOMORROW_API_KEY) {
+        return jsonResponse(
+          { error: "Historical weather is not configured on the Cloudflare Worker." },
+          503,
+        );
+      }
+
+      const cacheKey = `historical:${city.id}`;
+      const cached = await this.ctx.storage.get(cacheKey);
+      if (
+        cached?.startTime === startTime &&
+        cached?.endTime === endTime &&
+        Date.now() - cached.fetchedAt < HISTORICAL_CACHE_TTL_MS
+      ) {
+        return jsonResponse(cached, 200);
+      }
+
+      if (!this.historicalPromises.has(city.id)) {
+        const fetchPromise = fetchHistoricalWeather(
+          city,
+          startTime,
+          endTime,
+          this.env.TOMORROW_API_KEY,
+        )
+          .then(async (points) => {
+            const result = { cityId: city.id, startTime, endTime, fetchedAt: Date.now(), points };
+            await this.ctx.storage.put(cacheKey, result);
+            return result;
+          })
+          .finally(() => this.historicalPromises.delete(city.id));
+        this.historicalPromises.set(city.id, fetchPromise);
+      }
+
+      try {
+        return jsonResponse(await this.historicalPromises.get(city.id), 200);
+      } catch (error) {
+        return jsonResponse({ error: error.message }, 502);
+      }
+    }
+
     if (pathname === "/history") {
       if (request.method !== "GET") {
         return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
@@ -196,14 +278,30 @@ export class WeatherCache {
         }
 
         const payload = JSON.parse(body);
-        const temperature = Number(payload?.data?.values?.temperature);
-        if (!Number.isFinite(temperature)) {
-          throw new Error("Tomorrow.io response did not contain a valid temperature");
+        const values = payload?.data?.values;
+        const rawTemperature = values?.temperature;
+        const rawHumidity = values?.humidity;
+        const temperature = Number(rawTemperature);
+        const humidity = Number(rawHumidity);
+        if (
+          (typeof rawTemperature !== "number" && typeof rawTemperature !== "string") ||
+          String(rawTemperature).trim() === "" ||
+          (typeof rawHumidity !== "number" && typeof rawHumidity !== "string") ||
+          String(rawHumidity).trim() === "" ||
+          !Number.isFinite(temperature) ||
+          !Number.isFinite(humidity) ||
+          humidity < 0 ||
+          humidity > 100
+        ) {
+          throw new Error(
+            "Tomorrow.io response did not contain valid temperature and humidity",
+          );
         }
 
         cities[city.id] = payload;
         freshReadings[city.id] = {
           temperature,
+          humidity,
           observedAt: payload?.data?.time || null,
         };
       } catch (error) {
@@ -313,6 +411,8 @@ function latestObservationTime(cities) {
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const HISTORY_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_HISTORY_RECORDS = 90 * 24;
+const HISTORICAL_YEARS = 5;
+const HISTORICAL_CACHE_TTL_MS = 400 * 24 * 60 * 60 * 1000;
 const WEATHER_CITIES = [
   { id: "yangon", lat: 16.8661, lon: 96.1951 },
   { id: "naypyidaw", lat: 19.7633, lon: 96.0785 },
@@ -337,6 +437,68 @@ async function fetchWeather(city, apiKey) {
     method: "GET",
     headers: { Accept: "application/json" },
   });
+}
+
+async function fetchHistoricalWeather(city, startTime, endTime, apiKey) {
+  const url = new URL("https://api.tomorrow.io/v4/timelines");
+  url.searchParams.set("location", `${city.lat},${city.lon}`);
+  url.searchParams.set("units", "metric");
+  url.searchParams.set("fields", "temperature,humidity");
+  url.searchParams.set("timesteps", "1d");
+  url.searchParams.set("startTime", startTime);
+  url.searchParams.set("endTime", endTime);
+  url.searchParams.set("apikey", apiKey);
+
+  const upstream = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  const body = await upstream.text();
+  if (!upstream.ok) {
+    throw new Error(
+      describeUpstreamError(upstream.status, body, apiKey),
+    );
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    throw new Error("Tomorrow.io returned invalid historical weather data");
+  }
+  const intervals = payload?.data?.timelines?.[0]?.intervals;
+  if (!Array.isArray(intervals)) {
+    throw new Error("Tomorrow.io response did not contain historical intervals");
+  }
+
+  const points = [];
+  for (const interval of intervals) {
+    const rawTemperature = interval?.values?.temperature;
+    const rawHumidity = interval?.values?.humidity;
+    if (
+      (typeof rawTemperature !== "number" && typeof rawTemperature !== "string") ||
+      String(rawTemperature).trim() === "" ||
+      (typeof rawHumidity !== "number" && typeof rawHumidity !== "string") ||
+      String(rawHumidity).trim() === ""
+    ) {
+      continue;
+    }
+
+    const temperature = Number(rawTemperature);
+    const humidity = Number(rawHumidity);
+    if (
+      Number.isFinite(temperature) &&
+      Number.isFinite(humidity) &&
+      humidity >= 0 &&
+      humidity <= 100
+    ) {
+      points.push({ temperature, humidity });
+    }
+  }
+  if (points.length === 0) {
+    throw new Error("Tomorrow.io returned no valid historical temperature and humidity data");
+  }
+  return points;
 }
 
 function delay(milliseconds) {

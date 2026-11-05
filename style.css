@@ -171,6 +171,16 @@ body {
   white-space: nowrap;
 }
 
+.legend-note {
+  max-width: 15rem;
+  margin: 0.25rem 0 0;
+  color: #aebdcb;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  white-space: normal;
+}
+
 .swatch {
   width: 1.05rem;
   height: 0.76rem;
@@ -181,18 +191,6 @@ body {
 
 .swatch.cool {
   background: #38bdf8;
-}
-
-.swatch.cyan {
-  background: #2dd4bf;
-}
-
-.swatch.teal {
-  background: #34d399;
-}
-
-.swatch.lime {
-  background: #a3e635;
 }
 
 .swatch.yellow {
@@ -360,6 +358,10 @@ body {
   .legend-item {
     gap: 0.35rem;
     font-size: 0.68rem;
+  }
+
+  .legend-note {
+    font-size: 0.65rem;
   }
 
   .swatch {
