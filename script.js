@@ -269,9 +269,13 @@ function renderWeather(cityPayloads, errors = [], isHistorical = false) {
 
 function renderHistoryOptions() {
   historyRange.max = String(historyRecords.length);
+  historyRange.disabled = historyRecords.length === 0;
   if (!selectedHistoryTimestamp) {
     historyRange.value = String(historyRecords.length);
-    historyTimeElement.textContent = "Latest available";
+    historyTimeElement.textContent =
+      historyRecords.length === 0
+        ? "No saved history yet; the first record is saved after the next hourly collection."
+        : "Latest available";
     return;
   }
 
@@ -318,6 +322,8 @@ async function loadHistory() {
     }
   } catch (error) {
     historyError = error.message;
+    historyRange.disabled = true;
+    historyTimeElement.textContent = "History could not be loaded.";
   }
   updateRefreshStatus();
 }
