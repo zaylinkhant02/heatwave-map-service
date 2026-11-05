@@ -275,7 +275,11 @@ body {
   font-size: 0.82rem;
   line-height: 1.5;
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: normal;
+}
+
+.leaflet-tooltip.region-tooltip {
+  white-space: pre-line;
 }
 
 .leaflet-tooltip.region-tooltip::before {
