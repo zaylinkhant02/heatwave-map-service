@@ -31,22 +31,23 @@ in the latest snapshot but are not copied into a new historical record.
 The API exposes `/api/weather/realtime` for the latest snapshot and
 `/api/weather/history` for the list of recorded times. Add `?at=<timestamp>` to
 that history endpoint to retrieve one saved reading. `/api/weather/heatwave`
-provides a seven-day forecast of daily maximum temperatures and a regional
-monthly normal. The normal is the average of daily maximum temperatures for
-the current calendar month over the previous five complete years, calculated
-from Open-Meteo Archive data. Forecasts and normals are fetched from
-[Open-Meteo](https://open-meteo.com/); observed temperatures still use
-Tomorrow.io. Region colors below Orange reflect the latest temperature's
+provides a seven-day forecast of daily maximum temperatures and monthly
+regional normals for all calendar months. Each normal is the average of daily
+maximum temperatures for that month over the previous five complete years,
+calculated from Open-Meteo Archive data. The map uses the selected history
+record's month when displaying historical anomalies. Forecasts and normals are
+fetched from [Open-Meteo](https://open-meteo.com/); observed temperatures still
+use Tomorrow.io. Region colors below Orange reflect the latest temperature's
 anomaly from normal: Normal below 2°C, Mild from 2°C to below 4°C, and Elevated
-from 4°C to below 7°C above normal. These are relative comparisons, not
-official heatwave warnings. An Orange Warning requires a forecast maximum at
-least 7°C above normal for three consecutive forecast days.
+from 4°C or more above normal. These are relative comparisons, not official
+heatwave warnings. An Orange Warning requires a forecast maximum at least 5°C
+above normal for three consecutive forecast days; this is the site's calculated
+monitoring threshold, not an official government threshold.
 
 This is a prototype estimate based on gridded weather data, not an official
-Department of Meteorology and Hydrology (DMH) warning. The site applies the
-DMH operational heatwave definition supplied for this project; a heat-index-
-based Impact-Based Forecasting (IBF) system is under development. The hourly
-Cron Trigger is configured in `wrangler.toml`.
+Department of Meteorology and Hydrology (DMH) warning. A heat-index-based
+Impact-Based Forecasting (IBF) system is under development. The hourly Cron
+Trigger is configured in `wrangler.toml`.
 
 The Vercel frontend calls
 `https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime`
