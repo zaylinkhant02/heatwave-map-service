@@ -121,21 +121,10 @@ function finishCityRequest() {
 }
 
 function updateRefreshStatus() {
-  const errors = [...(regionBoundaryError ? [regionBoundaryError] : []), ...refreshState.errors];
-  if (errors.length === 0) {
-    hideStatus();
-    return;
-  }
+  const messages = regionBoundaryError ? [regionBoundaryError] : [];
+  const unavailableCities = cities.filter((city) => !cityReadings.has(city.id));
 
-  const messages = [];
-  if (regionBoundaryError) {
-    messages.push(regionBoundaryError);
-  }
-  if (refreshState.errors.length > 0) {
-    const failedCities = cities.filter((city) =>
-      refreshState.errors.some((error) => error.startsWith(`${city.name}: `)),
-    );
-    const cachedCityCount = cities.filter((city) => cityReadings.has(city.id)).length;
+  if (unavailableCities.length > 0 && refreshState.errors.length > 0) {
     const reasons = [
       ...new Set(
         refreshState.errors.map((error) => {
@@ -146,16 +135,35 @@ function updateRefreshStatus() {
     ];
     const reasonSummary = reasons.slice(0, 2).join("; ");
     const moreReasons = reasons.length > 2 ? "; more details in status tooltip" : "";
-    if (failedCities.length > 0) {
-      messages.push(
-        `Weather refresh failed for ${failedCities.length} ${failedCities.length === 1 ? "city" : "cities"} (${reasonSummary}${moreReasons}); showing ${cachedCityCount} cached readings where available`,
-      );
-    } else {
-      messages.push(`Weather service issue: ${reasonSummary}${moreReasons}`);
-    }
+    const cachedCityCount = cities.length - unavailableCities.length;
+    messages.push(
+      `Weather data unavailable for ${unavailableCities.length} ${unavailableCities.length === 1 ? "city" : "cities"} (${reasonSummary}${moreReasons}); showing ${cachedCityCount} cached readings`,
+    );
   }
+
+  if (messages.length === 0) {
+    hideStatus();
+    return;
+  }
+
   showStatus(messages.join(" · "));
-  statusElement.title = errors.join("\n");
+  statusElement.title = [
+    ...(regionBoundaryError ? [regionBoundaryError] : []),
+    ...(unavailableCities.length > 0 ? refreshState.errors : []),
+  ].join("\n");
+}
+
+function showRefreshError(message) {
+  const cachedReadingsComplete = cities.every((city) => cityReadings.has(city.id));
+  const statusMessage = [regionBoundaryError, cachedReadingsComplete ? "" : message]
+    .filter(Boolean)
+    .join(" · ");
+
+  if (statusMessage) {
+    showStatus(statusMessage);
+  } else {
+    hideStatus();
+  }
 }
 
 function parseObservationTime(value) {
@@ -273,11 +281,7 @@ async function refreshWeather() {
       return;
     }
 
-    showStatus(
-      regionBoundaryError
-        ? `${regionBoundaryError} · ${error.message}`
-        : error.message,
-    );
+    showRefreshError(error.message);
   }
 }
 

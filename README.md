@@ -18,7 +18,9 @@ The first request after deployment or an hourly expiry performs the refresh.
 The map displays observation times from Tomorrow.io's `data.time` for the
 readings it has; it does not substitute the Worker refresh time for a
 measurement time. Failed refreshes retain any previously cached city readings
-and report the upstream error while showing those readings' original times.
+and keep showing those readings' original times without surfacing an upstream
+refresh warning when cached data is available for every city. Missing city
+readings continue to show an error.
 
 The Vercel frontend calls
 `https://heatwave-map-service.zaylinkhant02.workers.dev/api/weather/realtime`
