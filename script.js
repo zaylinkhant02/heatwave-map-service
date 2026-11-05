@@ -817,20 +817,45 @@ function updateRegionStyles() {
     title.textContent = name;
     tooltip.append(title);
 
-    const currentTemperature = document.createElement("p");
-    currentTemperature.className = "region-tooltip-temperature";
-    currentTemperature.textContent = `${viewingHistory ? "Recorded temp" : "Current temp"}: ${reading ? formatCelsius(reading.temperature) : "Unavailable"}`;
-    tooltip.append(currentTemperature);
+    const rows = [
+      {
+        label: "Recorded temp:",
+        value: reading ? formatCelsius(reading.temperature) : "Unavailable",
+      },
+      {
+        label: "Normal (average max):",
+        value: Number.isFinite(normalTemperature)
+          ? formatCelsius(normalTemperature)
+          : "Unavailable",
+      },
+      {
+        label: "Anomaly:",
+        value: Number.isFinite(departure)
+          ? `${departure >= 0 ? "+" : ""}${formatCelsius(departure)}`
+          : "Unavailable",
+        valueClass: Number.isFinite(departure)
+          ? departure >= 0
+            ? "positive"
+            : "negative"
+          : "",
+      },
+    ];
 
-    const normalRow = document.createElement("p");
-    normalRow.className = "region-tooltip-normal";
-    normalRow.textContent = `Normal (average max): ${Number.isFinite(normalTemperature) ? formatCelsius(normalTemperature) : "Unavailable"}`;
-    tooltip.append(normalRow);
+    for (const row of rows) {
+      const element = document.createElement("p");
+      element.className = "region-tooltip-row";
 
-    const departureRow = document.createElement("p");
-    departureRow.className = "region-tooltip-departure";
-    departureRow.textContent = `Anomaly: ${Number.isFinite(departure) ? `${departure >= 0 ? "+" : ""}${formatCelsius(departure)}` : "Unavailable"}`;
-    tooltip.append(departureRow);
+      const label = document.createElement("span");
+      label.className = "region-tooltip-label";
+      label.textContent = row.label;
+
+      const value = document.createElement("span");
+      value.className = `region-tooltip-value${row.valueClass ? ` ${row.valueClass}` : ""}`;
+      value.textContent = row.value;
+
+      element.append(label, value);
+      tooltip.append(element);
+    }
 
     layer.setTooltipContent(tooltip);
   });
