@@ -39,6 +39,18 @@ body {
   pointer-events: none;
 }
 
+.map-controls {
+  pointer-events: auto;
+}
+
+.map-controls-toggle {
+  display: none;
+}
+
+.map-controls-content {
+  display: contents;
+}
+
 .status,
 .data-time,
 .history-control,
@@ -269,17 +281,69 @@ body {
 
 @container (max-width: 900px) {
   .map-panel {
-    right: 0.5rem;
-    bottom: 0.5rem;
-    left: 0.5rem;
-    width: auto;
+    right: auto;
+    bottom: 0.65rem;
+    left: 0.65rem;
+    width: min(17rem, calc(100vw - 1.3rem));
+  }
+
+  .map-controls {
+    display: grid;
+    justify-items: start;
+  }
+
+  .map-controls-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: fit-content;
+    max-width: 100%;
+    border: 1px solid rgb(185 205 225 / 18%);
+    border-radius: 0.7rem;
+    padding: 0.5rem 0.7rem;
+    background: rgb(17 24 32 / 94%);
+    color: #eef3f8;
+    box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 28%);
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 600;
+    list-style: none;
+    backdrop-filter: blur(0.5rem);
+  }
+
+  .map-controls-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .map-controls-toggle::after {
+    width: 0.35rem;
+    height: 0.35rem;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    content: "";
+    transform: rotate(45deg) translateY(-0.1rem);
+    transition: transform 120ms ease;
+  }
+
+  .map-controls[open] .map-controls-toggle::after {
+    transform: rotate(225deg) translate(-0.05rem, -0.05rem);
+  }
+
+  .map-controls-content {
+    display: grid;
+    gap: 0.35rem;
+    width: 100%;
+    max-height: min(55vh, 30rem);
+    margin-bottom: 0.4rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .status,
   .data-time,
   .history-control {
-    width: fit-content;
-    max-width: min(100%, 22rem);
+    width: 100%;
+    max-width: 100%;
     margin-bottom: 0.35rem;
     padding: 0.4rem 0.6rem;
     font-size: 0.7rem;
@@ -306,9 +370,9 @@ body {
 
 @container (max-width: 460px) {
   .map-panel {
-    right: 0.4rem;
-    bottom: 0.4rem;
-    left: 0.4rem;
+    bottom: 0.5rem;
+    left: 0.5rem;
+    width: min(17rem, calc(100vw - 1rem));
   }
 
   .legend-content {

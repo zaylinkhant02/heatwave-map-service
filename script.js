@@ -30,6 +30,7 @@ const statusElement = document.getElementById("status");
 const dataTimeElement = document.getElementById("data-time");
 const historyRange = document.getElementById("history-range");
 const historyTimeElement = document.getElementById("history-time");
+const mapControls = document.getElementById("map-controls");
 
 function showStatus(message) {
   statusElement.textContent = message;
@@ -47,6 +48,21 @@ if (typeof L === "undefined") {
   showStatus("The map library could not be loaded. Check your internet connection.");
   throw new Error("Leaflet did not load.");
 }
+
+const mobileControls = window.matchMedia("(max-width: 900px)");
+mapControls.open = !mobileControls.matches;
+let wasMobileViewport = mobileControls.matches;
+mobileControls.addEventListener("change", (event) => {
+  mapControls.open = !event.matches;
+  wasMobileViewport = event.matches;
+});
+window.addEventListener("resize", () => {
+  const isMobileViewport = mobileControls.matches;
+  if (isMobileViewport !== wasMobileViewport) {
+    mapControls.open = !isMobileViewport;
+    wasMobileViewport = isMobileViewport;
+  }
+});
 
 const map = L.map(mapElement, {
   zoomControl: true,

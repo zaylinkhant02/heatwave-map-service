@@ -14,26 +14,31 @@
   <body>
     <main id="map" aria-label="Map of temperatures across Myanmar">
       <section class="map-panel" aria-label="Map information">
-        <p id="status" class="status" role="status" aria-live="polite" hidden></p>
-        <p id="data-time" class="data-time" aria-live="polite" hidden></p>
-        <label class="history-control" for="history-range">
-          <span>History · select a date and time</span>
-          <input id="history-range" type="range" min="0" max="0" value="0" step="1"
-            aria-label="Select a recorded date and time">
-          <output id="history-time" for="history-range">Latest available</output>
-        </label>
-        <details class="legend">
-          <summary class="legend-toggle">Temperature key</summary>
-          <div class="legend-content" aria-label="Regional temperature color ranges">
-            <div class="legend-item"><span class="swatch cool"></span><span>Below 25°C</span></div>
-            <div class="legend-item"><span class="swatch cyan"></span><span>25 to &lt;29°C</span></div>
-            <div class="legend-item"><span class="swatch teal"></span><span>29 to &lt;32°C</span></div>
-            <div class="legend-item"><span class="swatch lime"></span><span>32 to &lt;35°C</span></div>
-            <div class="legend-item"><span class="swatch yellow"></span><span>35 to &lt;37°C</span></div>
-            <div class="legend-item"><span class="swatch orange"></span><span>37 to &lt;39°C</span></div>
-            <div class="legend-item"><span class="swatch rose"></span><span>39 to &lt;41°C</span></div>
-            <div class="legend-item"><span class="swatch hot"></span><span>41°C and above</span></div>
-            <div class="legend-item"><span class="swatch unavailable"></span><span>Unavailable</span></div>
+        <details id="map-controls" class="map-controls">
+          <summary class="map-controls-toggle">Map controls</summary>
+          <div class="map-controls-content">
+            <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+            <p id="data-time" class="data-time" aria-live="polite" hidden></p>
+            <label class="history-control" for="history-range">
+              <span>History · select a date and time</span>
+              <input id="history-range" type="range" min="0" max="0" value="0" step="1"
+                aria-label="Select a recorded date and time">
+              <output id="history-time" for="history-range">Latest available</output>
+            </label>
+            <details class="legend">
+              <summary class="legend-toggle">Temperature key</summary>
+              <div class="legend-content" aria-label="Regional temperature color ranges">
+                <div class="legend-item"><span class="swatch cool"></span><span>Below 25°C</span></div>
+                <div class="legend-item"><span class="swatch cyan"></span><span>25 to &lt;29°C</span></div>
+                <div class="legend-item"><span class="swatch teal"></span><span>29 to &lt;32°C</span></div>
+                <div class="legend-item"><span class="swatch lime"></span><span>32 to &lt;35°C</span></div>
+                <div class="legend-item"><span class="swatch yellow"></span><span>35 to &lt;37°C</span></div>
+                <div class="legend-item"><span class="swatch orange"></span><span>37 to &lt;39°C</span></div>
+                <div class="legend-item"><span class="swatch rose"></span><span>39 to &lt;41°C</span></div>
+                <div class="legend-item"><span class="swatch hot"></span><span>41°C and above</span></div>
+                <div class="legend-item"><span class="swatch unavailable"></span><span>Unavailable</span></div>
+              </div>
+            </details>
           </div>
         </details>
       </section>
